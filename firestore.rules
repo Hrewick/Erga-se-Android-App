@@ -34,6 +34,10 @@ service cloud.firestore {
       return ts is timestamp && ts <= request.time;
     }
 
+    function isValidPhotoUrl(url) {
+      return url is string && url.size() <= 60000;
+    }
+
     function isValidStatsMap(stats) {
       return stats is map &&
         stats.keys().hasAll(['FOR', 'AGI', 'VIT', 'SEN', 'INT']) &&
@@ -48,52 +52,25 @@ service cloud.firestore {
     function isValidUserSave(data, userId) {
       return data.keys().hasAll(['uid', 'name', 'level', 'xp', 'gold', 'stats', 'updatedAt']) &&
         data.keys().hasOnly([
-          'uid', 'name', 'avatarPreset', 'level', 'xp', 'gold', 'guildHonor',
+          'uid', 'name', 'photoUrl', 'avatarPreset', 'level', 'xp', 'gold', 'guildHonor',
           'points', 'stats', 'hasDumbbells', 'dumbbellKg', 'equipment', 'streak',
           'lastDailyDateBr', 'workoutVersion', 'dailyCompleted', 'dailyChecks',
           'penaltyMode', 'consumables', 'portalRotation', 'redPortalRotation',
           'nextPortalUnlockTs', 'inventory', 'equipped', 'promoProgress',
           'hunterClass', 'castleFloor', 'keyCastle', 'keyGate', 'keyCartenon',
-          'shadows', 'friendUids', 'muted', 'alarmTime', 'activeRaidRoom',
-          'dailyBossTracker', 'bossTrial', 'createdAt', 'updatedAt'
+          'shadows', 'friendUids', 'muted', 'musicEnabled', 'musicVolume',
+          'sfxEnabled', 'vibrationEnabled', 'notificationsEnabled', 'alarmTime',
+          'activeRaidRoom', 'dailyBossTracker', 'bossTrial', 'strArmState', 'createdAt', 'updatedAt'
         ]) &&
         data.uid is string && data.uid == userId &&
         data.name is string && data.name.size() >= 1 && data.name.size() <= 40 &&
-        (!('avatarPreset' in data) || (data.avatarPreset is string && data.avatarPreset.size() <= 24)) &&
+        (!('photoUrl' in data) || isValidPhotoUrl(data.photoUrl)) &&
         data.level is number && data.level >= 1 && data.level <= 200 &&
         data.xp is number && data.xp >= 0 && data.xp <= 10000000 &&
         data.gold is number && data.gold >= 0 && data.gold <= 100000000 &&
-        (!('guildHonor' in data) || (data.guildHonor is number && data.guildHonor >= 0 && data.guildHonor <= 10000000)) &&
-        (!('points' in data) || (data.points is number && data.points >= 0 && data.points <= 10000)) &&
         isValidStatsMap(data.stats) &&
-        (!('hasDumbbells' in data) || data.hasDumbbells is bool) &&
-        (!('dumbbellKg' in data) || (data.dumbbellKg is number && data.dumbbellKg >= 1 && data.dumbbellKg <= 200)) &&
-        (!('equipment' in data) || data.equipment is map) &&
-        (!('streak' in data) || (data.streak is number && data.streak >= 0 && data.streak <= 10000)) &&
-        (!('lastDailyDateBr' in data) || (data.lastDailyDateBr is string && data.lastDailyDateBr.size() <= 16)) &&
-        (!('workoutVersion' in data) || (data.workoutVersion is number && data.workoutVersion >= 0 && data.workoutVersion <= 10000)) &&
-        (!('dailyCompleted' in data) || data.dailyCompleted is bool) &&
-        (!('dailyChecks' in data) || (data.dailyChecks is list && data.dailyChecks.size() <= 12)) &&
-        (!('penaltyMode' in data) || data.penaltyMode is bool) &&
-        (!('consumables' in data) || data.consumables is map) &&
-        (!('portalRotation' in data) || (data.portalRotation is number && data.portalRotation >= 0 && data.portalRotation <= 10000)) &&
-        (!('redPortalRotation' in data) || (data.redPortalRotation is number && data.redPortalRotation >= 0 && data.redPortalRotation <= 10000)) &&
-        (!('nextPortalUnlockTs' in data) || (data.nextPortalUnlockTs is number && data.nextPortalUnlockTs >= 0)) &&
-        (!('inventory' in data) || (data.inventory is list && data.inventory.size() <= 100)) &&
-        (!('equipped' in data) || data.equipped is map) &&
-        (!('promoProgress' in data) || (data.promoProgress is number && data.promoProgress >= 0 && data.promoProgress <= 10000)) &&
-        (!('hunterClass' in data) || (data.hunterClass is string && data.hunterClass.size() <= 40)) &&
-        (!('castleFloor' in data) || (data.castleFloor is number && data.castleFloor >= 1 && data.castleFloor <= 100)) &&
-        (!('keyCastle' in data) || data.keyCastle is bool) &&
-        (!('keyGate' in data) || data.keyGate is bool) &&
-        (!('keyCartenon' in data) || data.keyCartenon is bool) &&
-        (!('shadows' in data) || (data.shadows is list && data.shadows.size() <= 20)) &&
-        (!('friendUids' in data) || (data.friendUids is list && data.friendUids.size() <= 100)) &&
-        (!('muted' in data) || data.muted is bool) &&
-        (!('alarmTime' in data) || (data.alarmTime is string && data.alarmTime.size() <= 10)) &&
-        (!('activeRaidRoom' in data) || (data.activeRaidRoom is string && data.activeRaidRoom.size() <= 24)) &&
-        (!('dailyBossTracker' in data) || data.dailyBossTracker is map) &&
-        (!('bossTrial' in data) || data.bossTrial is map) &&
+        (!('musicVolume' in data) || (data.musicVolume is number && data.musicVolume >= 0 && data.musicVolume <= 1)) &&
+        (!('strArmState' in data) || data.strArmState is map) &&
         (!('createdAt' in data) || isValidTimestamp(data.createdAt)) &&
         isValidTimestamp(data.updatedAt);
     }
@@ -106,7 +83,7 @@ service cloud.firestore {
         ]) &&
         data.uid is string && data.uid == userId &&
         data.name is string && data.name.size() >= 1 && data.name.size() <= 40 &&
-        (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
+        (!('photoUrl' in data) || isValidPhotoUrl(data.photoUrl)) &&
         (!('avatarPreset' in data) || (data.avatarPreset is string && data.avatarPreset.size() <= 24)) &&
         data.rank is string && data.rank.size() >= 1 && data.rank.size() <= 20 &&
         data.level is number && data.level >= 1 && data.level <= 200 &&

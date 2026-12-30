@@ -12,37 +12,54 @@ import com.example.data.EquipmentConfig
 import com.example.data.ErgaSeRepository
 import com.example.data.GameCatalog
 import com.example.data.HunterCard
+import com.example.data.PenaltySeverity
 import com.example.data.PlayerGameState
 import com.example.data.PortalTemplate
 import com.example.data.RaidContributionDoc
 import com.example.data.RaidDoc
 import com.example.data.ShadowUnit
 import com.example.data.StatKey
+import com.example.data.StrArmFormulas
 import com.example.data.UiSyncState
 import com.example.data.WorkoutEngine
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.random.Random
+
+sealed interface SystemFeedbackEvent {
+    data object Check : SystemFeedbackEvent
+    data object LevelUp : SystemFeedbackEvent
+    data object BossHit : SystemFeedbackEvent
+    data object Purchase : SystemFeedbackEvent
+    data object Alert : SystemFeedbackEvent
+    data class TimerDone(val label: String, val isBossTrial: Boolean) : SystemFeedbackEvent
+}
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ErgaSeViewModel(
     private val repository: ErgaSeRepository,
     val currentUserId: String,
-    initialDisplayName: String,
-    initialPhotoUrl: String
+    private val initialDisplayName: String,
+    private val initialPhotoUrl: String
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(
@@ -56,6 +73,9 @@ class ErgaSeViewModel(
     private val _toast = MutableStateFlow<String?>(null)
     val toast: StateFlow<String?> = _toast.asStateFlow()
 
+    private val _feedback = MutableSharedFlow<SystemFeedbackEvent>(extraBufferCapacity = 16)
+    val feedback: SharedFlow<SystemFeedbackEvent> = _feedback.asSharedFlow()
+
     private val _nowMs = MutableStateFlow(System.currentTimeMillis())
     val nowMs: StateFlow<Long> = _nowMs.asStateFlow()
 
@@ -68,6 +88,9 @@ class ErgaSeViewModel(
     private val _trialTimerLeft = MutableStateFlow<Int?>(null)
     val trialTimerLeft: StateFlow<Int?> = _trialTimerLeft.asStateFlow()
 
+    private var restEndMs: Long? = null
+    private var trialEndMs: Long? = null
+
     private val _raidRoom = MutableStateFlow("AHJIN")
     val raidRoom: StateFlow<String> = _raidRoom.asStateFlow()
 
@@ -76,6 +99,10 @@ class ErgaSeViewModel(
 
     private var hasBootstrappedRemote = false
 
+    private val currentWeekKeyFlow = _nowMs
+        .map { BrasiliaTime.getWeekKey(it) }
+        .distinctUntilChanged()
+
     val hunters: StateFlow<List<HunterCard>> = repository.observeHunters()
         .catch { error ->
             unwrapFirestoreError(error)
@@ -83,9 +110,11 @@ class ErgaSeViewModel(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
-    val activeRaid: StateFlow<RaidDoc?> = _raidRoom
-        .flatMapLatest { room ->
-            repository.observeRaid(room, BrasiliaTime.getWeekKey())
+    val activeRaid: StateFlow<RaidDoc?> = combine(_raidRoom, currentWeekKeyFlow) { room, weekKey ->
+        room to weekKey
+    }
+        .flatMapLatest { (room, weekKey) ->
+            repository.observeRaid(room, weekKey)
         }
         .catch { error ->
             unwrapFirestoreError(error)
@@ -93,9 +122,11 @@ class ErgaSeViewModel(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), null)
 
-    val raidContributions: StateFlow<List<RaidContributionDoc>> = _raidRoom
-        .flatMapLatest { room ->
-            repository.observeRaidContributions(room, BrasiliaTime.getWeekKey())
+    val raidContributions: StateFlow<List<RaidContributionDoc>> = combine(_raidRoom, currentWeekKeyFlow) { room, weekKey ->
+        room to weekKey
+    }
+        .flatMapLatest { (room, weekKey) ->
+            repository.observeRaidContributions(room, weekKey)
         }
         .catch { error ->
             unwrapFirestoreError(error)
@@ -126,27 +157,54 @@ class ErgaSeViewModel(
     private fun startTimers() {
         viewModelScope.launch {
             while (true) {
-                delay(1000L)
+                delay(500L)
                 val now = System.currentTimeMillis()
                 _nowMs.value = now
 
-                val rest = _restSecondsLeft.value
-                if (rest != null) {
-                    if (rest <= 1) {
-                        _restSecondsLeft.value = null
-                        showToast("Tempo de descanso finalizado! Próxima série.")
-                    } else {
-                        _restSecondsLeft.value = rest - 1
+                // Live 00:00 BRT rollover if the app stays open across midnight
+                if (hasBootstrappedRemote) {
+                    val today = BrasiliaTime.getDateString(now)
+                    val cur = _state.value
+                    if (cur.lastDailyDateBr != today) {
+                        val rolled = syncDailyRollover(cur, today)
+                        _state.value = rolled
+                        persistState(rolled, isInitialCreate = false)
+                        showToast("Novo dia em Brasília! Missão Diária resetada.")
                     }
                 }
 
-                val trial = _trialTimerLeft.value
-                if (trial != null) {
-                    if (trial <= 1) {
+                // Deadline-based rest timer (accurate even across backgrounding/doze)
+                val rEnd = restEndMs
+                if (rEnd != null) {
+                    val remMs = rEnd - now
+                    if (remMs <= 0L) {
+                        val doneLabel = _restLabel.value
+                        restEndMs = null
+                        _restSecondsLeft.value = null
+                        _feedback.tryEmit(SystemFeedbackEvent.TimerDone(doneLabel, isBossTrial = false))
+                        showToast("Tempo de descanso finalizado! Próxima série.")
+                    } else {
+                        val sec = ceil(remMs / 1000.0).toInt()
+                        if (_restSecondsLeft.value != sec) {
+                            _restSecondsLeft.value = sec
+                        }
+                    }
+                }
+
+                // Deadline-based boss trial timer
+                val tEnd = trialEndMs
+                if (tEnd != null) {
+                    val remMs = tEnd - now
+                    if (remMs <= 0L) {
+                        trialEndMs = null
                         _trialTimerLeft.value = null
+                        _feedback.tryEmit(SystemFeedbackEvent.TimerDone("Prova do Boss", isBossTrial = true))
                         showToast("Tempo da Prova do Boss finalizado!")
                     } else {
-                        _trialTimerLeft.value = trial - 1
+                        val sec = ceil(remMs / 1000.0).toInt()
+                        if (_trialTimerLeft.value != sec) {
+                            _trialTimerLeft.value = sec
+                        }
                     }
                 }
             }
@@ -173,7 +231,9 @@ class ErgaSeViewModel(
                         repository.ensureRaidExists(fresh.activeRaidRoom, BrasiliaTime.getWeekKey())
                     } else if (remote != null) {
                         val today = BrasiliaTime.getDateString()
-                        val merged = remote.copy(photoUrl = initialPhotoUrl.ifBlank { remote.photoUrl })
+                        val merged = WorkoutEngine.migrateState(
+                            remote.copy(photoUrl = remote.photoUrl.ifBlank { initialPhotoUrl })
+                        )
                         val synced = syncDailyRollover(merged, today)
                         val keepPortal = _state.value.activePortal
                         _state.value = synced.copy(activePortal = keepPortal)
@@ -209,7 +269,11 @@ class ErgaSeViewModel(
                     consumables = next.consumables + ("potion" to (potions - 1))
                 )
             } else {
-                next = next.copy(penaltyMode = true, streak = 0)
+                next = next.copy(
+                    penaltyMode = true,
+                    streak = 0,
+                    strArm = next.strArm.copy(penaltySeverity = PenaltySeverity.MODERATE)
+                )
             }
         }
         return next
@@ -251,13 +315,16 @@ class ErgaSeViewModel(
 
     // --- DAILY ACTIONS ---
     fun toggleDailyCheck(index: Int) {
+        var checkedNow = false
         mutateAndSync { cur ->
             val list = cur.dailyChecks.toMutableList()
             if (index in list.indices) {
                 list[index] = !list[index]
+                checkedNow = list[index]
             }
             cur.copy(dailyChecks = list)
         }
+        if (checkedNow) _feedback.tryEmit(SystemFeedbackEvent.Check)
     }
 
     fun rotateWorkoutCycle() {
@@ -266,11 +333,14 @@ class ErgaSeViewModel(
     }
 
     fun startRestTimer(seconds: Int, label: String) {
+        val clamped = seconds.coerceIn(5, 300)
         _restLabel.value = label
-        _restSecondsLeft.value = seconds.coerceIn(5, 300)
+        restEndMs = System.currentTimeMillis() + clamped * 1000L
+        _restSecondsLeft.value = clamped
     }
 
     fun cancelRestTimer() {
+        restEndMs = null
         _restSecondsLeft.value = null
     }
 
@@ -283,47 +353,90 @@ class ErgaSeViewModel(
         }
         val today = BrasiliaTime.getDateString()
         val tracker = if (cur.dailyBossTracker.dateBr == today) cur.dailyBossTracker else DailyBossTracker(dateBr = today)
+        val mods = StrArmFormulas.computeStatusModifiers(cur)
+        val baseXp = 250
+        val totalXp = (baseXp * (1.0 + mods.intPerXpBonusPct / 100.0)).roundToInt()
         val bonusGold = (WorkoutEngine.getEffectiveStats(cur).intStat - 10).coerceAtLeast(0) * 3
-        val updated = cur.copy(
+        val progressed = StrArmFormulas.advanceMesocycleOnWorkoutComplete(cur, completedClean = true)
+        val updated = progressed.copy(
             dailyCompleted = true,
             dailyChecks = listOf(true, true, true, true),
-            xp = cur.xp + 250,
-            gold = cur.gold + 120 + bonusGold,
-            streak = cur.streak + 1,
-            promoProgress = cur.promoProgress + 1,
-            shadows = addXpToEquippedShadows(cur.shadows, 45),
+            xp = progressed.xp + totalXp,
+            gold = progressed.gold + 120 + bonusGold,
+            streak = progressed.streak + 1,
+            promoProgress = progressed.promoProgress + 1,
+            shadows = addXpToEquippedShadows(progressed.shadows, 45),
             dailyBossTracker = tracker.copy(bonusAttacksEarned = (tracker.bonusAttacksEarned + 1).coerceAtMost(2))
         )
         val (leveled, gained) = WorkoutEngine.applyLevelUp(updated)
         _state.value = leveled
         persistState(leveled, false)
+        _feedback.tryEmit(if (gained > 0) SystemFeedbackEvent.LevelUp else SystemFeedbackEvent.Check)
+        val weekTag = "S${leveled.strArm.mesoWeek}"
         showToast(
-            if (gained > 0) "Missão concluída! +$gained Nível(is), +250 XP e +1 ataque bônus no Boss!"
-            else "Missão concluída! +250 XP, +${120 + bonusGold} Ouro e +1 ataque bônus no Boss!"
+            if (gained > 0) "Missão concluída! +$gained Nível(is), +$totalXp XP ($weekTag) e +1 ataque Boss!"
+            else "Missão concluída! +$totalXp XP, +${120 + bonusGold} Ouro ($weekTag) e +1 ataque Boss!"
         )
     }
 
-    fun triggerPenaltyMode() {
-        mutateAndSync { it.copy(penaltyMode = true, streak = 0) }
-        showToast("Zona de Penalidade ativada! Sobreviva para liberar a Loja e o Boss.")
+    fun triggerPenaltyMode(severity: PenaltySeverity = PenaltySeverity.MODERATE) {
+        val cur = _state.value
+        if (cur.penaltyMode) return
+        val potions = cur.consumables["potion"] ?: 0
+        if (potions > 0) {
+            mutateAndSync {
+                it.copy(consumables = it.consumables + ("potion" to (potions - 1)))
+            }
+            _feedback.tryEmit(SystemFeedbackEvent.Check)
+            showToast("Poção de Recuperação consumida automaticamente! Sua sequência foi protegida.")
+            return
+        }
+        mutateAndSync {
+            it.copy(
+                penaltyMode = true,
+                streak = 0,
+                strArm = it.strArm.copy(penaltySeverity = severity)
+            )
+        }
+        _feedback.tryEmit(SystemFeedbackEvent.Alert)
+        showToast("Zona de Penalidade (${severity.label}) ativada! Bônus de XP e alocação ficam retidos até concluir.")
     }
 
     fun completePenaltyMode() {
         val cur = _state.value
+        val wasSevere = cur.strArm.penaltySeverity == PenaltySeverity.SEVERE
+        val releasedXp = cur.strArm.heldXpBonus
+        val now = System.currentTimeMillis()
         val updated = cur.copy(
             penaltyMode = false,
-            xp = cur.xp + 90,
-            gold = cur.gold + 40
+            xp = cur.xp + 90 + releasedXp,
+            gold = cur.gold + 40,
+            strArm = cur.strArm.copy(
+                heldXpBonus = 0,
+                heldPoints = 0,
+                nextSessionRecovery = wasSevere || cur.strArm.nextSessionRecovery,
+                recoveryUntilMs = if (wasSevere) now + 24L * 60L * 60L * 1000L else cur.strArm.recoveryUntilMs
+            )
         )
         val (leveled, gained) = WorkoutEngine.applyLevelUp(updated)
         _state.value = leveled
         persistState(leveled, false)
-        showToast(if (gained > 0) "Penalidade superada! Subiu +$gained nível(is)!" else "Penalidade superada! Sistema restaurado.")
+        _feedback.tryEmit(if (gained > 0) SystemFeedbackEvent.LevelUp else SystemFeedbackEvent.Check)
+        val recMsg = if (wasSevere) " Recuperação de 24h ativa." else ""
+        val xpMsg = if (releasedXp > 0) " (+$releasedXp XP retidos liberados)" else ""
+        showToast(
+            if (gained > 0) "Penalidade superada! Subiu +$gained nível(is)!$xpMsg$recMsg"
+            else "Penalidade superada! Sistema restaurado.$xpMsg$recMsg"
+        )
     }
 
     // --- STATUS & EQUIP ---
     fun allocateStat(key: StatKey) {
         val cur = _state.value
+        if (cur.penaltyMode) {
+            showToast("Alocação pausada na Zona de Penalidade; seus pontos consolidados estão preservados.")
+            return
+        }
         if (cur.points <= 0) return
         mutateAndSync { it.copy(points = it.points - 1, stats = it.stats.plus(key, 1)) }
     }
@@ -350,17 +463,21 @@ class ErgaSeViewModel(
         )
         _state.value = next
         persistState(next, false)
+        _feedback.tryEmit(SystemFeedbackEvent.LevelUp)
         showToast("Despertar concluído! Novo Rank e +5 Pontos de Atributo!")
     }
 
     fun toggleEquipItem(itemId: String) {
         val item = GameCatalog.findItem(itemId) ?: return
         val slot = item.slot ?: return
-        mutateAndSync { cur ->
-            val currentInSlot = cur.equipped[slot]
-            val nextEquipped = if (currentInSlot == itemId) cur.equipped.setSlot(slot, null) else cur.equipped.setSlot(slot, itemId)
-            cur.copy(equipped = nextEquipped)
+        val cur = _state.value
+        if (itemId !in cur.inventory) return
+        mutateAndSync { now ->
+            val currentInSlot = now.equipped[slot]
+            val nextEquipped = if (currentInSlot == itemId) now.equipped.setSlot(slot, null) else now.equipped.setSlot(slot, itemId)
+            now.copy(equipped = nextEquipped)
         }
+        _feedback.tryEmit(SystemFeedbackEvent.Check)
     }
 
     fun toggleEquipShadow(shadowId: String) {
@@ -377,6 +494,7 @@ class ErgaSeViewModel(
                 }
             )
         }
+        _feedback.tryEmit(SystemFeedbackEvent.Check)
     }
 
     private fun addXpToEquippedShadows(shadows: List<ShadowUnit>, xpGain: Int): List<ShadowUnit> =
@@ -408,6 +526,7 @@ class ErgaSeViewModel(
         if (item.category == "consumable") {
             val qty = (cur.consumables[item.id] ?: 0) + 1
             mutateAndSync { it.copy(gold = it.gold - item.price, consumables = it.consumables + (item.id to qty)) }
+            _feedback.tryEmit(SystemFeedbackEvent.Purchase)
             showToast("${item.name} comprado!")
         } else {
             if (cur.inventory.contains(item.id)) {
@@ -415,6 +534,7 @@ class ErgaSeViewModel(
                 return
             }
             mutateAndSync { it.copy(gold = it.gold - item.price, inventory = it.inventory + item.id) }
+            _feedback.tryEmit(SystemFeedbackEvent.Purchase)
             showToast("${item.name} adicionado ao Inventário!")
         }
     }
@@ -423,17 +543,32 @@ class ErgaSeViewModel(
         val cur = _state.value
         val qty = cur.consumables[consumable.key] ?: 0
         if (qty <= 0) return
+        if (consumable == ConsumableId.POTION && !cur.penaltyMode) {
+            showToast("Você não está na Zona de Penalidade; a Poção protege automaticamente em caso de falha.")
+            return
+        }
         val base = cur.copy(consumables = cur.consumables + (consumable.key to (qty - 1)))
         val modified = when (consumable) {
-            ConsumableId.POTION -> base.copy(penaltyMode = false)
+            ConsumableId.POTION -> base.copy(
+                penaltyMode = false,
+                xp = base.xp + base.strArm.heldXpBonus,
+                strArm = base.strArm.copy(heldXpBonus = 0, heldPoints = 0)
+            )
             ConsumableId.PURIFIED_WATER -> base.copy(xp = base.xp + 35, gold = base.gold + 15)
             ConsumableId.MANA_STONE -> base.copy(xp = base.xp + 50, points = base.points + 1)
             ConsumableId.CRYSTAL_SHARD -> base.copy(stats = base.stats.plus(StatKey.FOR, 1).plus(StatKey.AGI, 1))
         }
-        val (leveled, _) = WorkoutEngine.applyLevelUp(modified)
+        val (leveled, gained) = WorkoutEngine.applyLevelUp(modified)
         _state.value = leveled
         persistState(leveled, false)
-        showToast("Item usado com sucesso!")
+        _feedback.tryEmit(if (gained > 0) SystemFeedbackEvent.LevelUp else SystemFeedbackEvent.Check)
+        val effectMsg = when (consumable) {
+            ConsumableId.POTION -> "Poção usada! Você saiu da Zona de Penalidade."
+            ConsumableId.PURIFIED_WATER -> "Elixir usado: +35 XP e +15 Ouro!"
+            ConsumableId.MANA_STONE -> "Pedra de Mana usada: +50 XP e +1 Ponto de Atributo!"
+            ConsumableId.CRYSTAL_SHARD -> "Fragmento usado: +1 FOR e +1 AGI permanentes!"
+        }
+        showToast(if (gained > 0) "$effectMsg Subiu +$gained nível(is)!" else effectMsg)
     }
 
     // --- PORTALS & CASTLE ---
@@ -483,7 +618,13 @@ class ErgaSeViewModel(
     fun completeActivePortal() {
         val cur = _state.value
         val session = cur.activePortal ?: return
-        val today = BrasiliaTime.getDateString()
+        val now = System.currentTimeMillis()
+        if (now > session.deadlineMs) {
+            _state.value = cur.copy(activePortal = null)
+            showToast("O prazo de 1h do portal expirou e a fenda se fechou.")
+            return
+        }
+        val today = BrasiliaTime.getDateString(now)
         val tracker = if (cur.dailyBossTracker.dateBr == today) cur.dailyBossTracker else DailyBossTracker(dateBr = today)
 
         var nextStats = cur.stats
@@ -511,7 +652,7 @@ class ErgaSeViewModel(
         }
 
         val next = cur.copy(
-            xp = cur.xp + session.rewardXp,
+            xp = if (cur.penaltyMode) cur.xp else cur.xp + session.rewardXp,
             gold = cur.gold + session.rewardGold,
             stats = nextStats,
             inventory = inv,
@@ -519,16 +660,20 @@ class ErgaSeViewModel(
             promoProgress = cur.promoProgress + 1,
             portalRotation = if (session.redPortal) cur.portalRotation else cur.portalRotation + 1,
             redPortalRotation = if (session.redPortal) cur.redPortalRotation + 1 else cur.redPortalRotation,
-            nextPortalUnlockTs = System.currentTimeMillis() + 15 * 60 * 1000L,
+            nextPortalUnlockTs = now + 15 * 60 * 1000L,
             activePortal = null,
             dailyBossTracker = if (session.redPortal) {
                 tracker.copy(bonusAttacksEarned = (tracker.bonusAttacksEarned + 1).coerceAtMost(2))
-            } else tracker
+            } else tracker,
+            strArm = if (cur.penaltyMode) cur.strArm.copy(heldXpBonus = cur.strArm.heldXpBonus + session.rewardXp) else cur.strArm
         )
-        val (leveled, _) = WorkoutEngine.applyLevelUp(next)
+        val (leveled, gained) = WorkoutEngine.applyLevelUp(next)
         _state.value = leveled
         persistState(leveled, false)
-        showToast("Portal limpo! +${session.rewardXp} XP, +${session.rewardGold} Ouro$dropMsg")
+        _feedback.tryEmit(if (gained > 0) SystemFeedbackEvent.LevelUp else SystemFeedbackEvent.Check)
+        val lvlMsg = if (gained > 0) " · +$gained Nível(is)!" else ""
+        val xpTag = if (cur.penaltyMode) "+${session.rewardXp} XP (retido)" else "+${session.rewardXp} XP"
+        showToast("Portal limpo! $xpTag, +${session.rewardGold} Ouro$lvlMsg$dropMsg")
     }
 
     fun conquerCastleFloor() {
@@ -538,18 +683,22 @@ class ErgaSeViewModel(
             return
         }
         val floor = cur.castleFloor
+        val xpGain = 220 + floor * 12
         val updated = cur.copy(
             castleFloor = (floor + 1).coerceAtMost(100),
-            xp = cur.xp + 220 + floor * 12,
+            xp = if (cur.penaltyMode) cur.xp else cur.xp + xpGain,
             gold = cur.gold + 150 + floor * 8,
             keyGate = cur.keyGate || floor >= 1,
             keyCartenon = cur.keyCartenon || floor >= 75,
-            shadows = addXpToEquippedShadows(cur.shadows, 80)
+            shadows = addXpToEquippedShadows(cur.shadows, 80),
+            strArm = if (cur.penaltyMode) cur.strArm.copy(heldXpBonus = cur.strArm.heldXpBonus + xpGain) else cur.strArm
         )
-        val (leveled, _) = WorkoutEngine.applyLevelUp(updated)
+        val (leveled, gained) = WorkoutEngine.applyLevelUp(updated)
         _state.value = leveled
         persistState(leveled, false)
-        showToast("Andar $floor conquistado! Avançou para o Andar ${leveled.castleFloor}.")
+        _feedback.tryEmit(if (gained > 0) SystemFeedbackEvent.LevelUp else SystemFeedbackEvent.Check)
+        val lvlMsg = if (gained > 0) " Subiu +$gained nível(is)!" else ""
+        showToast("Andar $floor conquistado! Avançou para o Andar ${leveled.castleFloor}.$lvlMsg")
     }
 
     // --- GUILD, FRIENDS, BOSS RAID & DUELS ---
@@ -576,7 +725,9 @@ class ErgaSeViewModel(
     }
 
     fun startBossTrialTimer(seconds: Int) {
-        _trialTimerLeft.value = seconds.coerceIn(10, 180)
+        val clamped = seconds.coerceIn(10, 180)
+        trialEndMs = System.currentTimeMillis() + clamped * 1000L
+        _trialTimerLeft.value = clamped
     }
 
     fun completeBossTrial(optionTitle: String) {
@@ -587,6 +738,7 @@ class ErgaSeViewModel(
             if (cur.bossTrial.dateBr == today) cur.bossTrial.unlockedAttacksToday else 0,
             used + 1
         )
+        trialEndMs = null
         _trialTimerLeft.value = null
         mutateAndSync {
             it.copy(
@@ -597,6 +749,7 @@ class ErgaSeViewModel(
                 )
             )
         }
+        _feedback.tryEmit(SystemFeedbackEvent.Check)
         showToast("Prova concluída! Ataque ao Boss desbloqueado.")
     }
 
@@ -627,10 +780,11 @@ class ErgaSeViewModel(
             )
             _isAttackingBoss.value = false
             res.onSuccess { outcome ->
-                val tracker = if (cur.dailyBossTracker.dateBr == today) cur.dailyBossTracker else DailyBossTracker(dateBr = today)
-                mutateAndSync {
-                    it.copy(dailyBossTracker = tracker.copy(attacksUsed = tracker.attacksUsed + 1))
+                mutateAndSync { latest ->
+                    val tracker = if (latest.dailyBossTracker.dateBr == today) latest.dailyBossTracker else DailyBossTracker(dateBr = today)
+                    latest.copy(dailyBossTracker = tracker.copy(attacksUsed = tracker.attacksUsed + 1))
                 }
+                _feedback.tryEmit(if (outcome.defeatedNow) SystemFeedbackEvent.LevelUp else SystemFeedbackEvent.BossHit)
                 showToast(
                     when {
                         outcome.lockedAtOneHp -> "Você causou ${outcome.dealtDamage} de dano! HP travado em 1 — chame 1 amigo!"
@@ -659,15 +813,20 @@ class ErgaSeViewModel(
         viewModelScope.launch {
             repository.markRaidContributionClaimed(_raidRoom.value, BrasiliaTime.getWeekKey(), myContrib)
                 .onSuccess {
-                    val updated = _state.value.copy(
-                        xp = _state.value.xp + xpReward,
-                        gold = _state.value.gold + goldReward,
-                        guildHonor = _state.value.guildHonor + honorReward
+                    val cur = _state.value
+                    val updated = cur.copy(
+                        xp = if (cur.penaltyMode) cur.xp else cur.xp + xpReward,
+                        gold = cur.gold + goldReward,
+                        guildHonor = cur.guildHonor + honorReward,
+                        strArm = if (cur.penaltyMode) cur.strArm.copy(heldXpBonus = cur.strArm.heldXpBonus + xpReward) else cur.strArm
                     )
-                    val (leveled, _) = WorkoutEngine.applyLevelUp(updated)
+                    val (leveled, gained) = WorkoutEngine.applyLevelUp(updated)
                     _state.value = leveled
                     persistState(leveled, false)
-                    showToast("Recompensa resgatada: +$xpReward XP, +$goldReward Ouro, +$honorReward Honra!")
+                    _feedback.tryEmit(if (gained > 0) SystemFeedbackEvent.LevelUp else SystemFeedbackEvent.Check)
+                    val lvlMsg = if (gained > 0) " Subiu +$gained nível(is)!" else ""
+                    val xpTag = if (cur.penaltyMode) "+$xpReward XP (retido)" else "+$xpReward XP"
+                    showToast("Recompensa resgatada: $xpTag, +$goldReward Ouro, +$honorReward Honra!$lvlMsg")
                 }
                 .onFailure { err ->
                     showToast(err.localizedMessage ?: "Erro ao resgatar recompensa.")
@@ -721,18 +880,28 @@ class ErgaSeViewModel(
     }
 
     fun completeChallenge(challenge: ChallengeDoc) {
+        if (challenge.status == "completed" || currentUserId in challenge.rewardedUids) {
+            showToast("Este duelo já foi concluído.")
+            return
+        }
         viewModelScope.launch {
             repository.completeChallenge(challenge)
                 .onSuccess {
-                    val updated = _state.value.copy(
-                        xp = _state.value.xp + challenge.xp.toInt(),
-                        gold = _state.value.gold + challenge.gold.toInt(),
-                        guildHonor = _state.value.guildHonor + challenge.honor.toInt()
+                    val cur = _state.value
+                    val duelXp = challenge.xp.toInt()
+                    val updated = cur.copy(
+                        xp = if (cur.penaltyMode) cur.xp else cur.xp + duelXp,
+                        gold = cur.gold + challenge.gold.toInt(),
+                        guildHonor = cur.guildHonor + challenge.honor.toInt(),
+                        strArm = if (cur.penaltyMode) cur.strArm.copy(heldXpBonus = cur.strArm.heldXpBonus + duelXp) else cur.strArm
                     )
-                    val (leveled, _) = WorkoutEngine.applyLevelUp(updated)
+                    val (leveled, gained) = WorkoutEngine.applyLevelUp(updated)
                     _state.value = leveled
                     persistState(leveled, false)
-                    showToast("Duelo concluído! +${challenge.xp} XP, +${challenge.gold} Ouro!")
+                    _feedback.tryEmit(if (gained > 0) SystemFeedbackEvent.LevelUp else SystemFeedbackEvent.Check)
+                    val lvlMsg = if (gained > 0) " Subiu +$gained nível(is)!" else ""
+                    val xpTag = if (cur.penaltyMode) "+${challenge.xp} XP (retido)" else "+${challenge.xp} XP"
+                    showToast("Duelo concluído! $xpTag, +${challenge.gold} Ouro!$lvlMsg")
                 }
                 .onFailure { err ->
                     showToast(err.localizedMessage ?: "Erro ao concluir duelo.")
@@ -743,13 +912,30 @@ class ErgaSeViewModel(
     // --- ACCOUNT & SETTINGS ---
     fun saveHunterName(newName: String) {
         val clean = newName.trim().take(40)
-        if (clean.isEmpty()) return
+        if (clean.isEmpty()) {
+            showToast("Digite um nome válido.")
+            return
+        }
         mutateAndSync { it.copy(name = clean) }
+        _feedback.tryEmit(SystemFeedbackEvent.Check)
         showToast("Nome atualizado para $clean.")
+    }
+
+    fun updateProfilePhoto(dataUri: String) {
+        if (dataUri.isBlank()) return
+        mutateAndSync { it.copy(photoUrl = dataUri) }
+        _feedback.tryEmit(SystemFeedbackEvent.Check)
+        showToast("Foto de perfil atualizada e sincronizada!")
+    }
+
+    fun resetProfilePhotoToGoogle() {
+        mutateAndSync { it.copy(photoUrl = initialPhotoUrl) }
+        showToast(if (initialPhotoUrl.isNotBlank()) "Foto restaurada para a conta Google." else "Foto removida.")
     }
 
     fun selectAvatarPreset(presetId: String) {
         mutateAndSync { it.copy(avatarPreset = presetId) }
+        _feedback.tryEmit(SystemFeedbackEvent.Check)
     }
 
     fun updateEquipment(config: EquipmentConfig, dumbbellKg: Int) {
@@ -760,11 +946,50 @@ class ErgaSeViewModel(
                 dumbbellKg = dumbbellKg.coerceIn(2, 120)
             )
         }
+        _feedback.tryEmit(SystemFeedbackEvent.Check)
         showToast("Equipamentos atualizados!")
     }
 
     fun toggleMuted() {
         mutateAndSync { it.copy(muted = !it.muted) }
+    }
+
+    fun setMusicEnabled(enabled: Boolean) {
+        mutateAndSync { it.copy(musicEnabled = enabled) }
+        showToast(if (enabled) "Trilha sonora de treino ativada." else "Trilha sonora pausada.")
+    }
+
+    fun setMusicVolume(volume: Float) {
+        _state.value = _state.value.copy(musicVolume = volume.coerceIn(0f, 1f))
+    }
+
+    fun persistMusicVolume(volume: Float) {
+        mutateAndSync { it.copy(musicVolume = volume.coerceIn(0f, 1f)) }
+    }
+
+    fun setSfxEnabled(enabled: Boolean) {
+        mutateAndSync { it.copy(sfxEnabled = enabled) }
+        if (enabled) _feedback.tryEmit(SystemFeedbackEvent.Check)
+    }
+
+    fun setVibrationEnabled(enabled: Boolean) {
+        mutateAndSync { it.copy(vibrationEnabled = enabled) }
+    }
+
+    fun setNotificationsEnabled(enabled: Boolean) {
+        mutateAndSync { it.copy(notificationsEnabled = enabled) }
+        showToast(if (enabled) "Lembretes diários ativados para ${_state.value.alarmTime}!" else "Lembretes diários desativados.")
+    }
+
+    fun setAlarmTime(time: String) {
+        val clean = time.trim().take(5)
+        mutateAndSync { it.copy(alarmTime = clean) }
+        showToast("Horário do lembrete ajustado para $clean.")
+    }
+
+    fun triggerTestAlert() {
+        _feedback.tryEmit(SystemFeedbackEvent.Alert)
+        showToast("Alerta de teste disparado!")
     }
 
     fun resetProgress() {

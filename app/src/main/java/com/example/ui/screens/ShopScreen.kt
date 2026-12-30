@@ -108,6 +108,13 @@ private fun ShopItemCard(
     val owned = !isConsumable && state.inventory.contains(item.id)
     val qty = if (isConsumable) state.consumables[item.id] ?: 0 else 0
     val consumableEnum = ConsumableId.entries.firstOrNull { it.key == item.id }
+    val canBuy = !owned && !state.penaltyMode && state.gold >= item.price
+    val categoryBadge = item.slot?.label?.uppercase() ?: "CONSUMÍVEL"
+    val buyBorderColor = when {
+        canBuy -> sys.gold.copy(alpha = 0.75f)
+        owned -> sys.success.copy(alpha = 0.45f)
+        else -> sys.border
+    }
 
     SystemWindowCard {
         Row(
@@ -116,6 +123,12 @@ private fun ShopItemCard(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = categoryBadge,
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontSize = 10.sp,
+                    color = if (item.category == "title") sys.purple else sys.accent
+                )
                 Text(
                     text = item.name + if (isConsumable && qty > 0) " (×$qty)" else "",
                     style = MaterialTheme.typography.titleMedium,
@@ -130,30 +143,44 @@ private fun ShopItemCard(
             ) {
                 Button(
                     onClick = { onBuyItem(item.id) },
-                    enabled = !owned && !state.penaltyMode && state.gold >= item.price,
+                    enabled = canBuy,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = sys.gold.copy(alpha = 0.2f),
-                        contentColor = sys.gold
+                        contentColor = sys.gold,
+                        disabledContainerColor = if (owned) sys.success.copy(alpha = 0.14f) else sys.backgroundBottom.copy(alpha = 0.6f),
+                        disabledContentColor = if (owned) sys.success else sys.textMuted
                     ),
-                    border = BorderStroke(1.dp, sys.gold.copy(alpha = 0.65f)),
+                    border = BorderStroke(1.dp, buyBorderColor),
                     modifier = Modifier
                         .height(48.dp)
                         .testTag("buy_${item.id}")
                 ) {
                     Text(
-                        text = if (owned) "Obtido" else "${item.price}",
+                        text = when {
+                            owned -> "Obtido"
+                            state.penaltyMode -> "Bloqueado"
+                            else -> "${item.price} G"
+                        },
                         fontFamily = JetBrainsMonoFontFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 12.sp
                     )
                 }
                 if (isConsumable && qty > 0 && consumableEnum != null) {
+                    val isAutoPotionOutsidePenalty = consumableEnum == ConsumableId.POTION && !state.penaltyMode
                     OutlinedButton(
                         onClick = { onUseConsumable(consumableEnum) },
-                        border = BorderStroke(1.dp, sys.success),
+                        border = BorderStroke(
+                            1.dp,
+                            if (isAutoPotionOutsidePenalty) sys.border else sys.success
+                        ),
                         modifier = Modifier.height(48.dp)
                     ) {
-                        Text("Usar", color = sys.success, fontSize = 12.sp)
+                        Text(
+                            text = if (isAutoPotionOutsidePenalty) "Auto-Proteção" else "Usar",
+                            color = if (isAutoPotionOutsidePenalty) sys.textMuted else sys.success,
+                            fontSize = 12.sp
+                        )
                     }
                 }
             }

@@ -43,6 +43,7 @@ import com.example.data.EquipSlot
 import com.example.data.GameCatalog
 import com.example.data.PlayerGameState
 import com.example.data.StatKey
+import com.example.data.StrArmFormulas
 import com.example.data.WorkoutEngine
 import com.example.ui.components.GlowProgressBar
 import com.example.ui.components.SubTabSegmentedRow
@@ -94,6 +95,7 @@ private fun StatusContent(
     val power = WorkoutEngine.getCombatPower(state)
     val rank = WorkoutEngine.getRank(state.level)
     val titleItem = GameCatalog.findItem(state.equipped.title)
+    val mods = StrArmFormulas.computeStatusModifiers(state)
     val promoPct = (state.promoProgress.toFloat() / rank.promoGoal.coerceAtLeast(1)).coerceIn(0f, 1f)
 
     LazyColumn(
@@ -131,7 +133,12 @@ private fun StatusContent(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = WorkoutEngine.getDominantFocusLabel(eff),
+                        text = WorkoutEngine.getDominantFocusLabel(eff) +
+                            " · FOR +${"%.1f".format(mods.strCeilingBonusPct)}% teto" +
+                            " · VIT -${mods.vitFatigueReductionPct.toInt()}% fadiga" +
+                            " · AGI stab ${mods.agiStabilityScore}" +
+                            " · INT/SEN +${mods.intPerXpBonusPct.toInt()}% XP" +
+                            (if (mods.deloadWarning) " · ⚠ Deload" else ""),
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.Bold,
                         color = sys.accent,
@@ -178,7 +185,7 @@ private fun StatusContent(
                     )
                     FilledTonalIconButton(
                         onClick = { onAllocateStat(key) },
-                        enabled = state.points > 0,
+                        enabled = state.points > 0 && !state.penaltyMode,
                         colors = IconButtonDefaults.filledTonalIconButtonColors(
                             containerColor = sys.gold.copy(alpha = 0.18f),
                             contentColor = sys.gold
@@ -357,6 +364,12 @@ private fun EquipAndShadowsContent(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = item.slot?.label?.uppercase() ?: "ITEM",
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 10.sp,
+                                color = if (item.category == "title") sys.purple else sys.accent
+                            )
                             Text(item.name, style = MaterialTheme.typography.titleMedium, color = Color.White)
                             Text(item.desc, style = MaterialTheme.typography.bodySmall, color = sys.textMuted)
                         }
@@ -418,16 +431,27 @@ private fun EquipAndShadowsContent(
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
+                                        val isMaxLvl = sh.lvl >= 20
+                                        val xpNeeded = (sh.lvl * 100).coerceAtLeast(1)
+                                        val xpPct = if (isMaxLvl) 1f else (sh.xp.toFloat() / xpNeeded).coerceIn(0f, 1f)
                                         Text(
-                                            text = "${meta?.name ?: sh.id} · Nv.${sh.lvl}",
+                                            text = "${meta?.name ?: sh.id} · Nv.${sh.lvl}" + if (isMaxLvl) " (MÁX)" else "",
                                             style = MaterialTheme.typography.titleMedium,
                                             color = Color.White
                                         )
                                         Text(
-                                            text = "+${(meta?.baseBonus ?: 4) + (sh.lvl * 1.5).toInt()} ${meta?.bonusStat?.label ?: "FOR"}",
+                                            text = "+${(meta?.baseBonus ?: 4) + (sh.lvl * 1.5).toInt()} ${meta?.bonusStat?.label ?: "FOR"} · " +
+                                                if (isMaxLvl) "Nível Máximo" else "XP ${sh.xp}/$xpNeeded",
                                             fontFamily = JetBrainsMonoFontFamily,
                                             fontSize = 11.sp,
                                             color = sys.purple
+                                        )
+                                        Spacer(Modifier.height(4.dp))
+                                        GlowProgressBar(
+                                            progress = xpPct,
+                                            color = sys.purple,
+                                            height = 6.dp,
+                                            modifier = Modifier.padding(end = 10.dp)
                                         )
                                     }
                                     OutlinedButton(

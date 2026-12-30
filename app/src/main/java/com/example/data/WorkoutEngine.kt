@@ -14,6 +14,9 @@ object WorkoutEngine {
     fun getRank(level: Int): RankDef =
         GameCatalog.RANKS.firstOrNull { level in it.minLvl..it.maxLvl } ?: GameCatalog.RANKS.last()
 
+    fun migrateState(save: PlayerGameState): PlayerGameState =
+        StrArmFormulas.migrateState(save)
+
     fun getXpNeeded(level: Int): Int =
         (100.0 + max(1, level).toDouble().pow(1.65) * 28.0).roundToInt()
 
@@ -82,7 +85,7 @@ object WorkoutEngine {
     fun getActiveEquipmentSummary(state: PlayerGameState): String {
         val eq = state.equipment
         val labels = mutableListOf<String>()
-        if (eq.dumbbells && state.hasDumbbells) labels.add("Halteres ${state.dumbbellKg}kg")
+        if (eq.dumbbells) labels.add("Halteres ${state.dumbbellKg}kg")
         if (eq.pullupBar) labels.add("Barra Fixa")
         if (eq.dipBars) labels.add("Paralelas")
         if (eq.bands) labels.add("Elásticos")
@@ -121,198 +124,255 @@ object WorkoutEngine {
         val senBonus = max(0, eff.sen - 10)
         val agiBonus = max(0, eff.agi - 10)
         return when {
-            safeLvl <= 5 -> TierProfile(
-                0, "Iniciante Leve (Rank E)", 2, 2,
-                0.55 + (safeLvl - 1) * 0.06,
-                min(25, 15 + (safeLvl - 1) * 2 + senBonus / 2),
-                ((0.8 + (safeLvl - 1) * 0.15) * 10).roundToInt() / 10.0,
-                0.14 + (safeLvl - 1) * 0.02
+            safeLvl <= 10 -> TierProfile(
+                0, "Rank E · Base Limpa", 3, 2,
+                0.70 + (safeLvl - 1) * 0.025,
+                min(35, 20 + (safeLvl - 1) + senBonus / 2),
+                ((1.0 + (safeLvl - 1) * 0.12) * 10).roundToInt() / 10.0,
+                0.25 + (safeLvl - 1) * 0.02
             )
-            safeLvl <= 15 -> TierProfile(
-                1, "Iniciante Progressivo (Rank E)", if (safeLvl >= 10) 3 else 2, 2,
-                0.8 + (safeLvl - 6) * 0.03,
-                min(40, 24 + ((safeLvl - 6) * 1.5).toInt() + senBonus / 2),
-                ((1.5 + (safeLvl - 6) * 0.12) * 10).roundToInt() / 10.0,
-                0.24 + (safeLvl - 6) * 0.018
+            safeLvl <= 20 -> TierProfile(
+                1, "Rank D · Top Set Simples", 3, 3,
+                0.90 + (safeLvl - 11) * 0.02,
+                min(45, 30 + (safeLvl - 11) + senBonus / 2),
+                ((2.0 + (safeLvl - 11) * 0.10) * 10).roundToInt() / 10.0,
+                0.42 + (safeLvl - 11) * 0.015
             )
-            safeLvl <= 32 -> TierProfile(
-                2, "Base Sólida (Rank D)", min(4, 3 + if (vitBonus >= 2) 1 else 0), 3,
-                1.05 + (safeLvl - 16) * 0.018,
-                min(60, 40 + (safeLvl - 16) + (senBonus * 0.6).toInt()),
-                ((2.6 + (safeLvl - 16) * 0.08 + agiBonus * 0.03) * 10).roundToInt() / 10.0,
-                0.42 + (safeLvl - 16) * 0.012
+            safeLvl <= 30 -> TierProfile(
+                2, "Rank C · Rest-Pause & Carries", min(4, 3 + if (vitBonus >= 2) 1 else 0), 3,
+                1.08 + (safeLvl - 21) * 0.018,
+                min(60, 42 + (safeLvl - 21) + (senBonus * 0.5).toInt()),
+                ((3.0 + (safeLvl - 21) * 0.08 + agiBonus * 0.03) * 10).roundToInt() / 10.0,
+                0.58 + (safeLvl - 21) * 0.012
+            )
+            safeLvl <= 40 -> TierProfile(
+                3, "Rank B · Clusters Curtos", 4, 3,
+                1.25 + (safeLvl - 31) * 0.016,
+                min(75, 55 + (safeLvl - 31) + (senBonus * 0.5).toInt()),
+                ((4.2 + (safeLvl - 31) * 0.08 + agiBonus * 0.03) * 10).roundToInt() / 10.0,
+                0.70 + (safeLvl - 31) * 0.01
             )
             safeLvl <= 50 -> TierProfile(
-                3, "Intermediário (Rank C)", if (safeLvl >= 40) 4 else 3, 3,
-                1.32 + (safeLvl - 33) * 0.015,
-                min(78, 55 + (safeLvl - 33) + (senBonus * 0.6).toInt()),
-                ((4.0 + (safeLvl - 33) * 0.08 + agiBonus * 0.03) * 10).roundToInt() / 10.0,
-                0.62 + (safeLvl - 33) * 0.008
-            )
-            safeLvl <= 68 -> TierProfile(
-                4, "Avançado (Rank B)", 4, 4,
-                1.55 + (safeLvl - 51) * 0.012,
-                min(95, 72 + ((safeLvl - 51) * 0.9).toInt() + (senBonus * 0.6).toInt()),
-                ((5.5 + (safeLvl - 51) * 0.1 + agiBonus * 0.04) * 10).roundToInt() / 10.0,
-                0.78 + (safeLvl - 51) * 0.006
-            )
-            safeLvl <= 84 -> TierProfile(
-                5, "Elite (Rank A)", 5, 4,
-                1.78 + (safeLvl - 69) * 0.014,
-                min(115, 90 + (safeLvl - 69) + (senBonus * 0.5).toInt()),
-                ((7.5 + (safeLvl - 69) * 0.12 + agiBonus * 0.05) * 10).roundToInt() / 10.0,
-                0.90 + (safeLvl - 69) * 0.006
+                4, "Rank A · Back-off & Clusters", 4, 4,
+                1.42 + (safeLvl - 41) * 0.015,
+                min(90, 70 + (safeLvl - 41) + (senBonus * 0.5).toInt()),
+                ((5.5 + (safeLvl - 41) * 0.1 + agiBonus * 0.04) * 10).roundToInt() / 10.0,
+                0.82 + (safeLvl - 41) * 0.008
             )
             else -> TierProfile(
-                6, "Monarca (Rank S)", 5, 5,
-                2.05, 130, 10.0, 1.0
+                5, "Rank S · STR–ARM Elite", 5, 4,
+                1.58, 90, 8.0, 1.0
             )
         }
     }
 
     fun generateDailyWorkout(state: PlayerGameState, dateStr: String): DailyWorkoutPlan {
-        val eff = getEffectiveStats(state)
-        val tier = getTierProfile(state.level, eff)
-        val seed = BrasiliaTime.getDaySeed(dateStr) + state.workoutVersion
+        val migrated = migrateState(state)
+        val eff = getEffectiveStats(migrated)
+        val sa = migrated.strArm
+        val rankIdx = StrArmFormulas.rankIdxFromLevel(migrated.level)
+        val lvlInRank = StrArmFormulas.levelInRank(migrated.level)
+        val proto = StrArmFormulas.getRankProtocol(rankIdx)
+        val mods = StrArmFormulas.computeStatusModifiers(migrated)
+        val seed = BrasiliaTime.getDaySeed(dateStr) + migrated.workoutVersion
         val cycleIdx = seed % 3
-        val eq = state.equipment
-        val useDb = eq.dumbbells && state.hasDumbbells
-        val dbKg = max(2, (state.dumbbellKg * tier.dumbbellRatio).roundToInt())
+        val eq = migrated.equipment
+        val isBwOnly = !eq.dumbbells && !eq.pullupBar && !eq.dipBars
+        val recoveryActive = sa.nextSessionRecovery && System.currentTimeMillis() < sa.recoveryUntilMs
+        val effectiveWeek = if (recoveryActive) 4 else sa.mesoWeek
 
-        fun reps(base: Int, minR: Int = 5, maxR: Int = 35): Int =
-            (base * tier.repScale).roundToInt().coerceIn(minR, maxR)
+        val mainAnchorKey = when (cycleIdx) {
+            0 -> "push"
+            1 -> "pull"
+            else -> "squat"
+        }
+        val mainAnchor = sa.anchorLoads[mainAnchorKey] ?: 40.0
+        val hingeAnchor = sa.anchorLoads["hinge"] ?: 70.0
+        val accAnchor = sa.anchorLoads["accessory"] ?: 12.0
+
+        val mainRx = StrArmFormulas.calculatePrescription(
+            anchorLoad = mainAnchor,
+            bodyWeightKg = sa.bodyWeightKg,
+            rankIdx = rankIdx,
+            levelInRank = lvlInRank,
+            week = effectiveWeek,
+            rpeTargetOverride = sa.rpeTarget,
+            isBodyweightOnly = isBwOnly,
+            isCompound = true,
+            enduranceBonusMeters = sa.enduranceBonusMeters,
+            enduranceBonusSec = sa.enduranceBonusSec
+        )
+        val secRx = StrArmFormulas.calculatePrescription(
+            anchorLoad = if (cycleIdx == 1) hingeAnchor else accAnchor,
+            bodyWeightKg = sa.bodyWeightKg,
+            rankIdx = rankIdx,
+            levelInRank = lvlInRank,
+            week = effectiveWeek,
+            rpeTargetOverride = sa.rpeTarget,
+            isBodyweightOnly = isBwOnly,
+            useSmallPlate = !isBwOnly,
+            isCompound = cycleIdx == 1,
+            enduranceBonusMeters = sa.enduranceBonusMeters,
+            enduranceBonusSec = sa.enduranceBonusSec
+        )
+
+        val strProtocolNote = when {
+            recoveryActive -> "Recuperação pós-penalidade (RIR ≥ 4)"
+            proto.allowsWaveLoading -> "Wave Loading / Clusters"
+            proto.allowsTopSetBackOff -> "Top Set + Back-off / Cluster 4–5×[5×1]"
+            proto.allowsShortClusters -> "Cluster 3–4×[3×1 @ 15s]"
+            proto.allowsTopSet -> "Séries retas + Top Set RPE 7–8"
+            else -> "Séries retas (limpo)"
+        }
+        val hypProtocolNote = when {
+            recoveryActive -> "Mobilidade e tensão leve (sem falha)"
+            proto.allowsRestPause -> "Rest-Pause (1×) no último set"
+            else -> "Séries retas (foco hipertrofia)"
+        }
+        val carryProtocolNote = when {
+            recoveryActive -> "Prancha leve RIR ≥ 3"
+            proto.allowsSuitcaseCarry -> "Suitcase Carry / Tronco travado"
+            proto.allowsShortCarries -> "Farmer Carry curto / Isometria"
+            else -> "Isometria limpa (sem lastro pesado)"
+        }
 
         val cycleLabel = when (cycleIdx) {
-            0 -> "Ciclo A · Empurrar & Core"
-            1 -> "Ciclo B · Puxar & Pernas"
-            else -> "Ciclo C · Full Body & Explosão"
+            0 -> "Ciclo A · Empurrar & Core (STR–ARM)"
+            1 -> "Ciclo B · Puxar, Pernas & Lastro"
+            else -> "Ciclo C · Compostos & Estabilidade"
         }
+        val canUseUnilateralS = proto.allowsUnilateralStable && mods.agiStabilityScore >= 60
+
+        val hypLoadStr = if (isBwOnly) "Peso Corporal" else StrArmFormulas.formatKg(mainRx.hypLoadKg)
+        val strLoadStr = if (isBwOnly) "Peso Corporal" else StrArmFormulas.formatKg(mainRx.strLoadKg)
+        val accLoadStr = if (isBwOnly) "Peso Corporal" else StrArmFormulas.formatKg(secRx.hypLoadKg)
+        val endLoadStr = if (isBwOnly) "Peso Corporal" else StrArmFormulas.formatKg(mainRx.endLoadKg)
+        val rirTxt = "RIR ${if (mainRx.rirTarget % 1.0 == 0.0) mainRx.rirTarget.toInt() else mainRx.rirTarget}"
 
         val exercises = when (cycleIdx) {
             0 -> listOf(
                 WorkoutExercise(
                     "ex_push",
                     when {
-                        useDb -> "Supino / Flexão com Halteres (${dbKg}kg)"
-                        eq.dipBars -> "Mergulho nas Paralelas"
-                        tier.index == 0 -> "Flexão Inclinada Controlada"
-                        tier.index <= 2 -> "Flexão de Braço Estrita"
-                        else -> "Flexão Declinada / Diamante"
+                        canUseUnilateralS && eq.dumbbells -> "Supino / One-Arm Push Apoiado (tronco travado)"
+                        eq.dumbbells -> "Supino / Flexão Lastrada (Halteres)"
+                        eq.dipBars -> "Mergulho nas Paralelas (Streetlifting)"
+                        else -> "Flexão Estrita Controlada"
                     },
-                    "${tier.sets} séries × ${reps(10, 6, 28)} reps",
-                    "Peito, Ombros & Tríceps",
-                    if (useDb) "Halteres ${dbKg}kg" else if (eq.dipBars) "Paralelas" else "Peso Corporal",
-                    getExerciseRestSeconds(state, "heavy")
+                    "${mainRx.strSets}×${mainRx.strRepsLabel} @ $strLoadStr · $strProtocolNote",
+                    "FORÇA · Powerlifting / Streetlifting ($rirTxt)",
+                    strLoadStr,
+                    mainRx.strRestSec
                 ),
                 WorkoutExercise(
                     "ex_shoulder",
-                    if (useDb) "Desenvolvimento Militar c/ Halteres (${dbKg}kg)" else "Flexão Pike (Ombros)",
-                    "${tier.sets} séries × ${reps(10, 6, 24)} reps",
-                    "Ombros & Estabilidade Escapular",
-                    if (useDb) "Halteres ${dbKg}kg" else "Peso Corporal",
-                    getExerciseRestSeconds(state, "standard")
+                    if (eq.dumbbells) "Desenvolvimento Militar / Pike Controlado" else "Flexão Pike Estrita (Ombros)",
+                    "${mainRx.hypSets}×${mainRx.hypRepsLabel} @ $hypLoadStr · $rirTxt",
+                    "HIPERTROFIA (Prioridade) · Tensão mecânica e amplitude",
+                    hypLoadStr,
+                    mainRx.hypRestSec
                 ),
                 WorkoutExercise(
                     "ex_squat_a",
-                    if (useDb) "Agachamento Goblet (${dbKg}kg)" else "Agachamento Livre Profundo",
-                    "${tier.sets} séries × ${reps(14, 8, 32)} reps",
-                    "Quadríceps & Glúteos",
-                    if (useDb) "Halteres ${dbKg}kg" else "Peso Corporal",
-                    getExerciseRestSeconds(state, "standard")
+                    if (eq.dumbbells) "Agachamento Goblet / Acessório Empurrar" else "Agachamento Profundo Controlado",
+                    "${secRx.hypSets}×${secRx.hypRepsLabel} @ $accLoadStr · $hypProtocolNote",
+                    "HIPERTROFIA · Volume S${effectiveWeek} (Base salva preservada)",
+                    accLoadStr,
+                    secRx.hypRestSec
                 ),
                 WorkoutExercise(
                     "ex_core_a",
-                    "Prancha Isométrica RKC",
-                    "${tier.condSets} séries × ${tier.plankSec}s",
-                    "Core & Postura",
-                    "Peso Corporal",
-                    getExerciseRestSeconds(state, "cardio")
+                    if (proto.allowsShortCarries && eq.dumbbells) "Farmer / Suitcase Carry + Prancha RKC" else "Prancha Isométrica RKC (Tronco)",
+                    "${mainRx.endSets}×${if (proto.allowsShortCarries) "${mainRx.endDistanceMeters}m" else "${mainRx.endTimeSeconds}s"} @ $endLoadStr · RIR ≥ 2",
+                    "RESISTÊNCIA · Strongman ($carryProtocolNote)",
+                    endLoadStr,
+                    getExerciseRestSeconds(migrated, "cardio")
                 )
             )
             1 -> listOf(
                 WorkoutExercise(
                     "ex_pull",
                     when {
-                        eq.pullupBar -> "Barra Fixa Pronada (ou Negativa)"
-                        useDb -> "Remada Curvada c/ Halteres (${dbKg}kg)"
-                        eq.bands -> "Remada com Elástico Controlada"
-                        else -> "Remada Invertida / Superman"
+                        canUseUnilateralS && eq.dumbbells -> "Remada Unilateral One-Arm (tronco travado)"
+                        eq.pullupBar -> "Barra Fixa Pronada (Streetlifting)"
+                        eq.dumbbells -> "Remada Curvada Pesada (Halteres)"
+                        eq.bands -> "Remada com Elástico Pesado"
+                        else -> "Remada Invertida Controlada"
                     },
-                    "${tier.sets} séries × ${reps(9, 5, 22)} reps",
-                    "Dorsais & Bíceps",
-                    when {
-                        eq.pullupBar -> "Barra Fixa"
-                        useDb -> "Halteres ${dbKg}kg"
-                        eq.bands -> "Elásticos"
-                        else -> "Peso Corporal"
-                    },
-                    getExerciseRestSeconds(state, "heavy")
+                    "${mainRx.strSets}×${mainRx.strRepsLabel} @ $strLoadStr · $strProtocolNote",
+                    "FORÇA · Puxada Estrita ($rirTxt)",
+                    strLoadStr,
+                    mainRx.strRestSec
                 ),
                 WorkoutExercise(
                     "ex_hinge",
-                    if (useDb) "Stiff / RDL c/ Halteres (${dbKg}kg)" else "Ponte Glútea Unilateral",
-                    "${tier.sets} séries × ${reps(12, 8, 24)} reps",
-                    "Posterior de Coxa & Glúteos",
-                    if (useDb) "Halteres ${dbKg}kg" else "Peso Corporal",
-                    getExerciseRestSeconds(state, "standard")
+                    if (eq.dumbbells) "Stiff / RDL Pesado (Base Posterior)" else "Ponte Glútea Unilateral Controlada",
+                    "${secRx.hypSets}×${secRx.hypRepsLabel} @ $accLoadStr · $rirTxt",
+                    "HIPERTROFIA (Prioridade) · Posterior & Glúteos",
+                    accLoadStr,
+                    secRx.hypRestSec
                 ),
                 WorkoutExercise(
                     "ex_lunge",
-                    "Afundo Alternado Controlado",
-                    "${tier.sets} séries × ${reps(10, 6, 22)} cada perna",
-                    "Equilíbrio & Potência Unilateral",
-                    if (useDb) "Halteres ${dbKg}kg" else "Peso Corporal",
-                    getExerciseRestSeconds(state, "standard")
+                    if (eq.dumbbells) "Afundo / Búlgaro Controlado" else "Afundo Alternado Limpo",
+                    "${mainRx.hypSets}×${mainRx.hypRepsLabel} cada lado @ $hypLoadStr · $hypProtocolNote",
+                    "HIPERTROFIA · Unilateral Estável",
+                    hypLoadStr,
+                    mainRx.hypRestSec
                 ),
                 WorkoutExercise(
                     "ex_cond_b",
-                    if (eq.running) "Trote / Corrida Contínua" else "Polichinelos + Escalada",
-                    if (eq.running) "${tier.runKm} km ritmo firme" else "${tier.condSets} rounds × 40s ativos",
-                    "Condicionamento Cardiorrespiratório",
-                    if (eq.running) "Corrida" else "Peso Corporal",
-                    getExerciseRestSeconds(state, "cardio")
+                    if (proto.allowsShortCarries) "Carry Pesado / Transporte Strongman" else "Locomoção Firme + Prancha RKC",
+                    "${mainRx.endSets}×${if (proto.allowsShortCarries) "${mainRx.endDistanceMeters}m" else "${mainRx.endTimeSeconds}s"} @ $endLoadStr · RIR ≥ 2",
+                    "RESISTÊNCIA · Strongman ($carryProtocolNote)",
+                    endLoadStr,
+                    getExerciseRestSeconds(migrated, "cardio")
                 )
             )
             else -> listOf(
                 WorkoutExercise(
-                    "ex_burpee",
-                    if (tier.index == 0) "Sprawl (Burpee sem Flexão)" else "Burpee Padrão Controlado",
-                    "${tier.condSets} séries × ${reps(8, 5, 20)} reps",
-                    "Explosão & Fôlego Total",
-                    "Peso Corporal",
-                    getExerciseRestSeconds(state, "cardio")
+                    "ex_squat_c",
+                    if (eq.dumbbells) "Agachamento Frontal / Goblet Pesado" else "Agachamento Búlgaro Estável",
+                    "${mainRx.strSets}×${mainRx.strRepsLabel} @ $strLoadStr · $strProtocolNote",
+                    "FORÇA · Pernas & Base Neural ($rirTxt)",
+                    strLoadStr,
+                    mainRx.strRestSec
                 ),
                 WorkoutExercise(
                     "ex_push_c",
-                    if (useDb) "Flexão + Remada Renegade (${dbKg}kg)" else "Flexão c/ Toque no Ombro",
-                    "${tier.sets} séries × ${reps(10, 6, 22)} reps",
-                    "Upper Body & Anti-Rotação",
-                    if (useDb) "Halteres ${dbKg}kg" else "Peso Corporal",
-                    getExerciseRestSeconds(state, "heavy")
+                    if (eq.dumbbells) "Flexão Lastrada + Remada Renegade" else "Flexão Diamante Controlada",
+                    "${mainRx.hypSets}×${mainRx.hypRepsLabel} @ $hypLoadStr · $rirTxt",
+                    "HIPERTROFIA (Prioridade) · Tronco & Peitoral",
+                    hypLoadStr,
+                    mainRx.hypRestSec
                 ),
                 WorkoutExercise(
-                    "ex_squat_c",
-                    if (tier.index <= 1) "Agachamento Sumô com Pausa" else "Agachamento Búlgaro",
-                    "${tier.sets} séries × ${reps(11, 6, 24)} reps",
-                    "Pernas & Mobilidade de Quadril",
-                    "Peso Corporal",
-                    getExerciseRestSeconds(state, "standard")
+                    "ex_burpee",
+                    if (eq.dumbbells) "Remada Alta / Acessório Costas" else "Remada Invertida / Ponte Dorsal",
+                    "${secRx.hypSets}×${secRx.hypRepsLabel} @ $accLoadStr · $hypProtocolNote",
+                    "HIPERTROFIA · Volume S${effectiveWeek} sem falha",
+                    accLoadStr,
+                    secRx.hypRestSec
                 ),
                 WorkoutExercise(
                     "ex_core_c",
-                    "Abdominal Remador / Hollow Hold",
-                    "${tier.condSets} séries × ${reps(14, 10, 30)} reps",
-                    "Core Anterior & Controle",
-                    "Peso Corporal",
-                    getExerciseRestSeconds(state, "cardio")
+                    if (proto.allowsSuitcaseCarry) "Suitcase Carry (tronco travado)" else "Isometria de Tronco / Prancha RKC",
+                    "${mainRx.endSets}×${if (proto.allowsSuitcaseCarry) "${mainRx.endDistanceMeters}m" else "${mainRx.endTimeSeconds}s"} @ $endLoadStr · RIR ≥ 2",
+                    "RESISTÊNCIA · Strongman ($carryProtocolNote)",
+                    endLoadStr,
+                    getExerciseRestSeconds(migrated, "cardio")
                 )
             )
         }
 
+        val deloadNotice = if (mods.deloadWarning && effectiveWeek != 4) " · ⚠ Deload sugerido (fadiga alta)" else ""
+        val lockNotice = proto.lockedSummary?.let { " · $it" } ?: ""
+        val recoveryTag = if (recoveryActive) " · RECUPERAÇÃO 24H" else ""
+
         return DailyWorkoutPlan(
             cycleLabel = cycleLabel,
-            tierLabel = tier.label,
-            focusLabel = getDominantFocusLabel(eff),
+            tierLabel = "${mainRx.weekLabel}$recoveryTag · RPE ${mainRx.rpeTarget} ($rirTxt)$deloadNotice",
+            focusLabel = "${getDominantFocusLabel(eff)}$lockNotice",
             exercises = exercises
         )
     }
@@ -345,8 +405,8 @@ object WorkoutEngine {
         val (used, _) = getDailyBossAttackLimit(state, dateStr)
         val slot = used + 1
         val seed = BrasiliaTime.getDaySeed(dateStr) + slot * 7 + bossIndex * 3
-        val useDb = state.equipment.dumbbells && state.hasDumbbells
-        val dbKg = max(4, (state.dumbbellKg * (tier.dumbbellRatio + 0.12)).roundToInt())
+        val useDb = state.equipment.dumbbells
+        val dbKg = max(4, (max(2, state.dumbbellKg) * (tier.dumbbellRatio + 0.12)).roundToInt())
         val sets = min(5, tier.sets + 1)
         val holdSec = min(120, (tier.plankSec * 1.25).roundToInt())
 
@@ -363,13 +423,13 @@ object WorkoutEngine {
             useDb -> "Agachamento Búlgaro c/ Halteres (${dbKg}kg)"
             tier.index == 0 -> "Cadeira Isométrica na Parede (Wall Sit)"
             tier.index <= 2 -> "Agachamento Búlgaro sem Pausa"
-            else -> "Pistol Squat Alternado Profundo"
+            else -> "Agachamento Búlgaro Pesado c/ Pausa"
         }
         val condTitle = when {
             state.equipment.running && seed % 2 == 0 -> "Tiros HIIT: 30s Forte / 25s Recuperação"
-            tier.index == 0 -> "Burpee Sem Flexão em Ritmo Firme"
-            tier.index <= 2 -> "Burpee + Prancha Comando Contínua"
-            else -> "Hollow Body Rock + V-Up Explosivo"
+            tier.index == 0 -> "Prancha RKC + Locomoção Firme"
+            tier.index <= 2 -> "Farmer Carry / Prancha RKC Contínua"
+            else -> "Suitcase Carry (tronco travado) + Isometria"
         }
 
         return listOf(
@@ -386,7 +446,11 @@ object WorkoutEngine {
                 id = "trial_legs_$slot",
                 categoryLabel = "Pernas & Potência",
                 title = legsTitle,
-                prescription = if (legsTitle.contains("Wall Sit")) "$sets séries × ${holdSec}s em 90°" else "$sets séries × ${reps(11)} reps",
+                prescription = when {
+                    legsTitle.contains("Wall Sit") -> "$sets séries × ${holdSec}s em 90°"
+                    legsTitle.contains("Búlgaro") -> "$sets séries × ${reps(10)} cada perna"
+                    else -> "$sets séries × ${reps(11)} reps totais"
+                },
                 rigorRule = "Pausa de 2s no ponto de maior tensão sem travar o joelho no topo.",
                 equipmentTag = if (useDb) "Halteres ${dbKg}kg" else "Peso Corporal",
                 timerSeconds = holdSec

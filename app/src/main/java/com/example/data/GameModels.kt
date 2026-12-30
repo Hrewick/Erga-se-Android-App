@@ -38,6 +38,84 @@ enum class ConsumableId {
         get() = name.lowercase()
 }
 
+enum class PenaltySeverity(val key: String, val label: String, val mult: Double) {
+    LIGHT("light", "Leve", 1.0),
+    MODERATE("moderate", "Moderada", 1.3),
+    SEVERE("severe", "Severa", 1.6);
+
+    companion object {
+        fun fromKey(raw: String?): PenaltySeverity =
+            entries.firstOrNull { it.key == raw?.lowercase() } ?: MODERATE
+    }
+}
+
+data class StrArmTrainingState(
+    val schemaVersion: Int = 1,
+    val bodyWeightKg: Double = 75.0,
+    val mesoWeek: Int = 1,
+    val sessionsInWeek: Int = 0,
+    val rpeTarget: Double = 7.0,
+    val fatigueAccum: Double = 0.0,
+    val enduranceBonusMeters: Int = 0,
+    val enduranceBonusSec: Int = 0,
+    val penaltySeverity: PenaltySeverity = PenaltySeverity.MODERATE,
+    val nextSessionRecovery: Boolean = false,
+    val recoveryUntilMs: Long = 0L,
+    val heldXpBonus: Int = 0,
+    val heldPoints: Int = 0,
+    val anchorLoads: Map<String, Double> = mapOf(
+        "push" to 40.0,
+        "pull" to 40.0,
+        "squat" to 60.0,
+        "hinge" to 70.0,
+        "accessory" to 12.0
+    )
+) {
+    fun toMap(): Map<String, Any> = mapOf(
+        "schemaVersion" to schemaVersion.toLong(),
+        "bodyWeightKg" to bodyWeightKg.coerceIn(35.0, 220.0),
+        "mesoWeek" to mesoWeek.coerceIn(1, 4).toLong(),
+        "sessionsInWeek" to sessionsInWeek.coerceIn(0, 6).toLong(),
+        "rpeTarget" to rpeTarget.coerceIn(6.5, 9.0),
+        "fatigueAccum" to fatigueAccum.coerceIn(0.0, 100.0),
+        "enduranceBonusMeters" to enduranceBonusMeters.coerceIn(0, 60).toLong(),
+        "enduranceBonusSec" to enduranceBonusSec.coerceIn(0, 45).toLong(),
+        "penaltySeverity" to penaltySeverity.key,
+        "nextSessionRecovery" to nextSessionRecovery,
+        "recoveryUntilMs" to recoveryUntilMs.coerceAtLeast(0L),
+        "heldXpBonus" to heldXpBonus.coerceAtLeast(0).toLong(),
+        "heldPoints" to heldPoints.coerceAtLeast(0).toLong(),
+        "anchorLoads" to anchorLoads.mapValues { it.value.coerceIn(0.0, 500.0) }
+    )
+
+    companion object {
+        fun fromRawMap(map: Map<*, *>?): StrArmTrainingState {
+            if (map == null) return StrArmTrainingState()
+            val rawAnchors = (map["anchorLoads"] as? Map<*, *>)?.entries?.mapNotNull { (k, v) ->
+                val key = k as? String ?: return@mapNotNull null
+                val num = (v as? Number)?.toDouble() ?: return@mapNotNull null
+                if (num > 0.0) key to num.coerceIn(1.0, 500.0) else null
+            }?.toMap().orEmpty()
+            return StrArmTrainingState(
+                schemaVersion = ((map["schemaVersion"] as? Number)?.toInt() ?: 1).coerceAtLeast(1),
+                bodyWeightKg = ((map["bodyWeightKg"] as? Number)?.toDouble() ?: 75.0).coerceIn(35.0, 220.0),
+                mesoWeek = ((map["mesoWeek"] as? Number)?.toInt() ?: 1).coerceIn(1, 4),
+                sessionsInWeek = ((map["sessionsInWeek"] as? Number)?.toInt() ?: 0).coerceIn(0, 6),
+                rpeTarget = ((map["rpeTarget"] as? Number)?.toDouble() ?: 7.0).coerceIn(6.5, 9.0),
+                fatigueAccum = ((map["fatigueAccum"] as? Number)?.toDouble() ?: 0.0).coerceIn(0.0, 100.0),
+                enduranceBonusMeters = ((map["enduranceBonusMeters"] as? Number)?.toInt() ?: 0).coerceIn(0, 60),
+                enduranceBonusSec = ((map["enduranceBonusSec"] as? Number)?.toInt() ?: 0).coerceIn(0, 45),
+                penaltySeverity = PenaltySeverity.fromKey(map["penaltySeverity"] as? String),
+                nextSessionRecovery = map["nextSessionRecovery"] as? Boolean ?: false,
+                recoveryUntilMs = ((map["recoveryUntilMs"] as? Number)?.toLong() ?: 0L).coerceAtLeast(0L),
+                heldXpBonus = ((map["heldXpBonus"] as? Number)?.toInt() ?: 0).coerceAtLeast(0),
+                heldPoints = ((map["heldPoints"] as? Number)?.toInt() ?: 0).coerceAtLeast(0),
+                anchorLoads = rawAnchors.ifEmpty { StrArmTrainingState().anchorLoads }
+            )
+        }
+    }
+}
+
 data class HunterStats(
     val forStat: Int = 10,
     val agi: Int = 10,
@@ -367,10 +445,16 @@ data class PlayerGameState(
     val shadows: List<ShadowUnit> = emptyList(),
     val friendUids: List<String> = emptyList(),
     val muted: Boolean = false,
+    val musicEnabled: Boolean = true,
+    val musicVolume: Float = 0.45f,
+    val sfxEnabled: Boolean = true,
+    val vibrationEnabled: Boolean = true,
+    val notificationsEnabled: Boolean = false,
     val alarmTime: String = "19:00",
     val activeRaidRoom: String = "AHJIN",
     val dailyBossTracker: DailyBossTracker = DailyBossTracker(),
     val bossTrial: BossTrialProgress = BossTrialProgress(),
+    val strArm: StrArmTrainingState = StrArmTrainingState(),
     val createdAt: Timestamp? = null,
     val updatedAt: Timestamp? = null
 )

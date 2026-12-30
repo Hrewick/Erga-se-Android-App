@@ -42,6 +42,7 @@
         "activeRaidRoom": { "type": "string" },
         "dailyBossTracker": { "type": "object" },
         "bossTrial": { "type": "object" },
+        "strArmState": { "type": "object" },
         "createdAt": { "type": "string", "format": "date-time", "description": "Set with FieldValue.serverTimestamp()" },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Set with FieldValue.serverTimestamp()" }
       },

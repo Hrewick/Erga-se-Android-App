@@ -33,15 +33,20 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.audio.ErgaSeAudioEngine
 import com.example.auth.signOutGoogle
 import com.example.data.BrasiliaTime
 import com.example.data.ErgaSeRepository
 import com.example.data.MainTab
+import com.example.notifications.WorkoutReminderManager
 import com.example.ui.components.ErgaSeBottomBar
 import com.example.ui.components.SystemBackground
 import com.example.ui.components.SystemToastOverlay
@@ -56,6 +61,7 @@ import com.example.ui.screens.ShopScreen
 import com.example.ui.screens.StatusEquipScreen
 import com.example.ui.theme.ErgaSeTheme
 import com.example.viewmodel.ErgaSeViewModel
+import com.example.viewmodel.SystemFeedbackEvent
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
@@ -66,6 +72,7 @@ import kotlinx.coroutines.delay
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WorkoutReminderManager.ensureChannels(this)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
@@ -74,6 +81,13 @@ class MainActivity : ComponentActivity() {
             ErgaSeTheme {
                 AppNavigation()
             }
+        }
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        if (isFinishing) {
+            ErgaSeAudioEngine.releaseMusic()
         }
     }
 }
@@ -196,6 +210,71 @@ private fun ErgaSeAuthenticatedShell(
     var activeTab by rememberSaveable { mutableStateOf(MainTab.DAILY) }
     var showAccount by rememberSaveable { mutableStateOf(false) }
 
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var isInForeground by remember { mutableStateOf(true) }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> isInForeground = true
+                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> isInForeground = false
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            ErgaSeAudioEngine.updateMusicState(muted = true, musicEnabled = false, volume = 0f, inForeground = false)
+        }
+    }
+
+    LaunchedEffect(state.muted, state.musicEnabled, state.musicVolume, isInForeground) {
+        ErgaSeAudioEngine.updateMusicState(
+            muted = state.muted,
+            musicEnabled = state.musicEnabled,
+            volume = state.musicVolume,
+            inForeground = isInForeground
+        )
+    }
+
+    LaunchedEffect(state.notificationsEnabled, state.alarmTime) {
+        WorkoutReminderManager.scheduleDailyReminder(context, state.alarmTime, state.notificationsEnabled)
+    }
+
+    LaunchedEffect(viewModel) {
+        viewModel.feedback.collect { event ->
+            val cur = viewModel.state.value
+            when (event) {
+                SystemFeedbackEvent.Check -> {
+                    ErgaSeAudioEngine.playCheck(cur.muted, cur.sfxEnabled)
+                    ErgaSeAudioEngine.vibrate(context, cur.vibrationEnabled)
+                }
+                SystemFeedbackEvent.LevelUp -> {
+                    ErgaSeAudioEngine.playLevelUp(cur.muted, cur.sfxEnabled)
+                    ErgaSeAudioEngine.vibrate(context, cur.vibrationEnabled, strong = true)
+                }
+                SystemFeedbackEvent.BossHit -> {
+                    ErgaSeAudioEngine.playBossHit(cur.muted, cur.sfxEnabled)
+                    ErgaSeAudioEngine.vibrate(context, cur.vibrationEnabled, strong = true)
+                }
+                SystemFeedbackEvent.Purchase -> {
+                    ErgaSeAudioEngine.playPurchase(cur.muted, cur.sfxEnabled)
+                    ErgaSeAudioEngine.vibrate(context, cur.vibrationEnabled)
+                }
+                SystemFeedbackEvent.Alert -> {
+                    ErgaSeAudioEngine.playAlert(cur.muted, cur.sfxEnabled)
+                    ErgaSeAudioEngine.vibrate(context, cur.vibrationEnabled, strong = true)
+                    WorkoutReminderManager.postTestAlert(context)
+                }
+                is SystemFeedbackEvent.TimerDone -> {
+                    ErgaSeAudioEngine.playTimerDone(cur.muted, cur.sfxEnabled)
+                    ErgaSeAudioEngine.vibrate(context, cur.vibrationEnabled, strong = true)
+                    WorkoutReminderManager.postTimerFinished(context, event.label, event.isBossTrial)
+                }
+            }
+        }
+    }
+
     LaunchedEffect(toast) {
         if (toast != null) {
             delay(3200L)
@@ -212,11 +291,22 @@ private fun ErgaSeAuthenticatedShell(
                     syncState = syncState,
                     onBack = { showAccount = false },
                     onSaveName = viewModel::saveHunterName,
+                    onUpdatePhoto = viewModel::updateProfilePhoto,
+                    onResetPhoto = viewModel::resetProfilePhotoToGoogle,
                     onSelectAvatarPreset = viewModel::selectAvatarPreset,
                     onUpdateEquipment = viewModel::updateEquipment,
+                    onSetMusicEnabled = viewModel::setMusicEnabled,
+                    onSetMusicVolume = viewModel::setMusicVolume,
+                    onPersistMusicVolume = viewModel::persistMusicVolume,
+                    onSetSfxEnabled = viewModel::setSfxEnabled,
+                    onSetVibrationEnabled = viewModel::setVibrationEnabled,
+                    onSetNotificationsEnabled = viewModel::setNotificationsEnabled,
+                    onSetAlarmTime = viewModel::setAlarmTime,
+                    onTestAlert = viewModel::triggerTestAlert,
                     onSyncNow = viewModel::syncNow,
                     onResetProgress = viewModel::resetProgress,
                     onSignOut = {
+                        ErgaSeAudioEngine.releaseMusic()
                         signOutGoogle(credentialManager, scope, onComplete = onSignedOut)
                     },
                     onShowToast = viewModel::showToast
@@ -256,7 +346,7 @@ private fun ErgaSeAuthenticatedShell(
                                     onStartRest = viewModel::startRestTimer,
                                     onCancelRest = viewModel::cancelRestTimer,
                                     onClaimDaily = viewModel::claimDailyMission,
-                                    onTriggerPenalty = viewModel::triggerPenaltyMode,
+                                    onTriggerPenalty = { viewModel.triggerPenaltyMode() },
                                     onCompletePenalty = viewModel::completePenaltyMode
                                 )
                                 MainTab.STATUS -> StatusEquipScreen(

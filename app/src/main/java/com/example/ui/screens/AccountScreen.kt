@@ -1,6 +1,12 @@
 package com.example.ui.screens
 
+import android.Manifest
+import android.app.TimePickerDialog
+import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -14,6 +20,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -28,6 +35,11 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -47,18 +59,24 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.notifications.WorkoutReminderManager
+import com.example.ui.util.AvatarImageUtils
+import kotlinx.coroutines.launch
 import com.example.R
 import com.example.data.EquipmentConfig
 import com.example.data.GameCatalog
@@ -80,8 +98,18 @@ fun AccountScreen(
     syncState: UiSyncState,
     onBack: () -> Unit,
     onSaveName: (String) -> Unit,
+    onUpdatePhoto: (String) -> Unit,
+    onResetPhoto: () -> Unit,
     onSelectAvatarPreset: (String) -> Unit,
     onUpdateEquipment: (EquipmentConfig, Int) -> Unit,
+    onSetMusicEnabled: (Boolean) -> Unit,
+    onSetMusicVolume: (Float) -> Unit,
+    onPersistMusicVolume: (Float) -> Unit,
+    onSetSfxEnabled: (Boolean) -> Unit,
+    onSetVibrationEnabled: (Boolean) -> Unit,
+    onSetNotificationsEnabled: (Boolean) -> Unit,
+    onSetAlarmTime: (String) -> Unit,
+    onTestAlert: () -> Unit,
     onSyncNow: () -> Unit,
     onResetProgress: () -> Unit,
     onSignOut: () -> Unit,
@@ -89,13 +117,44 @@ fun AccountScreen(
 ) {
     BackHandler(onBack = onBack)
     val sys = LocalSystemColors.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
     val friendCode = remember(state.uid) { WorkoutEngine.getFriendCodeForUid(state.uid) }
 
     var nameInput by remember(state.name) { mutableStateOf(state.name) }
     var eq by remember(state.equipment) { mutableStateOf(state.equipment) }
     var dbKg by remember(state.dumbbellKg) { mutableFloatStateOf(state.dumbbellKg.toFloat()) }
+    var isProcessingPhoto by remember { mutableStateOf(false) }
     var showResetDialog by remember { mutableStateOf(false) }
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            isProcessingPhoto = true
+            scope.launch {
+                val res = AvatarImageUtils.uriToAvatarDataUri(context, uri)
+                isProcessingPhoto = false
+                res.onSuccess { dataUri ->
+                    onUpdatePhoto(dataUri)
+                }.onFailure { err ->
+                    onShowToast(err.localizedMessage ?: "Não foi possível carregar a foto.")
+                }
+            }
+        }
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            onSetNotificationsEnabled(true)
+        } else {
+            onSetNotificationsEnabled(false)
+            onShowToast("Permissão de notificações negada. Ative nas configurações do Android para receber lembretes.")
+        }
+    }
 
     if (showResetDialog) {
         AlertDialog(
@@ -157,12 +216,40 @@ fun AccountScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            HunterAvatar(
-                                photoUrl = state.photoUrl,
-                                avatarPresetId = state.avatarPreset,
-                                name = state.name,
-                                size = 56.dp
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(64.dp)
+                                    .clickable(enabled = !isProcessingPhoto) {
+                                        photoPickerLauncher.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                        )
+                                    }
+                                    .testTag("change_avatar_box"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                HunterAvatar(
+                                    photoUrl = state.photoUrl,
+                                    avatarPresetId = state.avatarPreset,
+                                    name = state.name,
+                                    size = 60.dp
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .size(22.dp)
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(sys.accent)
+                                        .border(1.dp, sys.backgroundBottom, RoundedCornerShape(6.dp)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.PhotoCamera,
+                                        contentDescription = stringResource(R.string.cd_change_photo),
+                                        tint = Color(0xFF04111F),
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                }
+                            }
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(state.name, style = MaterialTheme.typography.titleMedium, color = Color.White)
                                 Text(
@@ -184,7 +271,9 @@ fun AccountScreen(
                                             is UiSyncState.Error -> syncState.message
                                         },
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = if (syncState is UiSyncState.Error) sys.danger else sys.success
+                                        color = if (syncState is UiSyncState.Error) sys.danger else sys.success,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
@@ -232,12 +321,47 @@ fun AccountScreen(
                                 onValueChange = { nameInput = it.take(40) },
                                 label = { Text("Nome na Guilda") },
                                 singleLine = true,
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("profile_name_input")
                             )
                             Button(
                                 onClick = { onSaveName(nameInput) },
-                                modifier = Modifier.height(52.dp)
+                                modifier = Modifier
+                                    .height(52.dp)
+                                    .testTag("save_name_button")
                             ) { Text("Salvar") }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = {
+                                    photoPickerLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                    )
+                                },
+                                enabled = !isProcessingPhoto,
+                                border = BorderStroke(1.dp, sys.accent.copy(alpha = 0.7f)),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("pick_photo_button")
+                            ) {
+                                Icon(Icons.Filled.PhotoCamera, contentDescription = null, tint = sys.accent, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(if (isProcessingPhoto) "Processando..." else "Mudar Foto", color = sys.accent)
+                            }
+                            OutlinedButton(
+                                onClick = onResetPhoto,
+                                border = BorderStroke(1.dp, sys.border),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("reset_photo_button")
+                            ) {
+                                Icon(Icons.Filled.Refresh, contentDescription = null, tint = sys.textMuted, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Padrão", color = sys.textMuted)
+                            }
                         }
                         Spacer(Modifier.height(12.dp))
                         Text("Cor do Emblema", style = MaterialTheme.typography.bodySmall, color = sys.textMuted)
@@ -255,7 +379,9 @@ fun AccountScreen(
                                             shape = RoundedCornerShape(10.dp)
                                         )
                                         .clickable { onSelectAvatarPreset(preset.id) }
-                                        .padding(horizontal = 14.dp, vertical = 14.dp)
+                                        .heightIn(min = 48.dp)
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    contentAlignment = Alignment.Center
                                 ) {
                                     Text(
                                         text = preset.label,
@@ -264,6 +390,108 @@ fun AccountScreen(
                                         fontSize = 11.sp
                                     )
                                 }
+                            }
+                        }
+                    }
+                }
+
+                item {
+                    SystemWindowCard(borderColor = sys.purple.copy(alpha = 0.5f)) {
+                        SystemHeaderRow(title = "[ÁUDIO, ALERTAS & LEMBRETES]", badge = "128 BPM")
+                        EqToggleRow("Trilha de Fundo (Treino 128 BPM)", state.musicEnabled, onSetMusicEnabled)
+                        if (state.musicEnabled) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.MusicNote,
+                                    contentDescription = null,
+                                    tint = sys.accent,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Slider(
+                                    value = state.musicVolume,
+                                    onValueChange = onSetMusicVolume,
+                                    onValueChangeFinished = { onPersistMusicVolume(state.musicVolume) },
+                                    valueRange = 0f..1f,
+                                    colors = SliderDefaults.colors(
+                                        thumbColor = sys.accent,
+                                        activeTrackColor = sys.accent
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("music_volume_slider")
+                                )
+                                Text(
+                                    text = "${(state.musicVolume * 100).toInt()}%",
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontSize = 11.sp,
+                                    color = sys.accent
+                                )
+                            }
+                        }
+                        EqToggleRow("Efeitos Sonoros do Sistema", state.sfxEnabled, onSetSfxEnabled)
+                        EqToggleRow("Vibração e Alertas de Descanso", state.vibrationEnabled, onSetVibrationEnabled)
+                        EqToggleRow("Lembrete Diário de Treino", state.notificationsEnabled) { enable ->
+                            if (enable && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                !WorkoutReminderManager.hasNotificationPermission(context)
+                            ) {
+                                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            } else {
+                                onSetNotificationsEnabled(enable)
+                            }
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = {
+                                    val (h, m) = WorkoutReminderManager.parseAlarmTime(state.alarmTime)
+                                    TimePickerDialog(
+                                        context,
+                                        { _, hourOfDay, minute ->
+                                            onSetAlarmTime("%02d:%02d".format(hourOfDay, minute))
+                                        },
+                                        h,
+                                        m,
+                                        true
+                                    ).show()
+                                },
+                                border = BorderStroke(1.dp, sys.border),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("alarm_time_button")
+                            ) {
+                                Icon(Icons.Filled.Schedule, contentDescription = null, tint = sys.accent, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = "Horário: ${state.alarmTime}",
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    color = Color.White,
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Button(
+                                onClick = {
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                        !WorkoutReminderManager.hasNotificationPermission(context)
+                                    ) {
+                                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    } else {
+                                        onTestAlert()
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = sys.purple, contentColor = Color.White),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("test_alert_button")
+                            ) {
+                                Icon(Icons.Filled.NotificationsActive, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Testar", fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -340,7 +568,12 @@ private fun EqToggleRow(label: String, checked: Boolean, onChange: (Boolean) -> 
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(label, style = MaterialTheme.typography.bodyMedium, color = Color.White)
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = Color.White,
+            modifier = Modifier.weight(1f).padding(end = 8.dp)
+        )
         Switch(checked = checked, onCheckedChange = onChange)
     }
 }

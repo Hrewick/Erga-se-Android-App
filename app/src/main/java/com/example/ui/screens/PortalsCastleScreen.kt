@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -22,6 +23,7 @@ import androidx.compose.material.icons.filled.Castle
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -31,10 +33,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -48,10 +53,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.data.BrasiliaTime
 import com.example.data.GameCatalog
 import com.example.data.PlayerGameState
 import com.example.data.PortalTemplate
@@ -119,8 +126,43 @@ private fun PortalsContent(
     val sys = LocalSystemColors.current
     val rank = WorkoutEngine.getRank(state.level)
     val cdRemMs = (state.nextPortalUnlockTs - nowMs).coerceAtLeast(0L)
-    val cdLabel = if (cdRemMs > 0) "Intervalo: ${ceil(cdRemMs / 60000.0).toInt()} min" else "Prazo: até 1h"
+    val cdLabel = when {
+        cdRemMs in 1L..59_999L -> "Intervalo: ${ceil(cdRemMs / 1000.0).toInt()}s"
+        cdRemMs > 0L -> "Intervalo: ${ceil(cdRemMs / 60000.0).toInt()} min"
+        else -> "Prazo: até 1h"
+    }
     val active = state.activePortal
+    var showIncompleteConfirm by remember { mutableStateOf(false) }
+
+    if (showIncompleteConfirm && active != null) {
+        val checkedCount = active.checks.count { it }
+        AlertDialog(
+            onDismissRequest = { showIncompleteConfirm = false },
+            containerColor = sys.panelElevated,
+            title = { Text("Tarefas pendentes no portal", color = Color.White) },
+            text = {
+                Text(
+                    "Você marcou $checkedCount de ${active.tasks.size} tarefas. Deseja concluir o portal mesmo assim?",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = sys.textPrimary
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showIncompleteConfirm = false
+                        onCompletePortal()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = sys.accent, contentColor = Color(0xFF04111F))
+                ) { Text("Concluir") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showIncompleteConfirm = false }) {
+                    Text("Voltar", color = sys.accent)
+                }
+            }
+        )
+    }
 
     val idx1 = state.portalRotation % GameCatalog.PORTAL_TEMPLATES.size
     val idx2 = (state.portalRotation + 1) % GameCatalog.PORTAL_TEMPLATES.size
@@ -182,6 +224,9 @@ private fun PortalsContent(
         if (active != null) {
             item {
                 val accentColor = if (active.redPortal) sys.danger else sys.accent
+                val remSec = ((active.deadlineMs - nowMs) / 1000L).toInt()
+                val deadlineText = if (remSec > 0) "Prazo: ${BrasiliaTime.formatCountdown(remSec)}" else "PRAZO EXPIRADO"
+                val doneCount = active.checks.count { it }
                 SystemWindowCard(borderColor = accentColor) {
                     SystemHeaderRow(
                         title = if (active.redPortal) "[PORTAL VERMELHO ATIVO]" else "[PORTAL ATIVO]",
@@ -189,7 +234,17 @@ private fun PortalsContent(
                         badgeColor = accentColor
                     )
                     Text(active.name, style = MaterialTheme.typography.titleMedium, color = Color.White)
-                    Text("Chefe: ${active.boss}", style = MaterialTheme.typography.bodySmall, color = sys.textMuted)
+                    Text(
+                        text = "Chefe: ${active.boss} · $doneCount/${active.tasks.size} tarefas",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = sys.textMuted
+                    )
+                    Text(
+                        text = deadlineText,
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontSize = 11.sp,
+                        color = if (remSec in 1..600) sys.gold else if (remSec <= 0) sys.danger else sys.accent
+                    )
                     Spacer(Modifier.height(10.dp))
                     active.tasks.forEachIndexed { idx, task ->
                         val checked = active.checks.getOrElse(idx) { false }
@@ -200,6 +255,7 @@ private fun PortalsContent(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(vertical = 3.dp)
+                                .heightIn(min = 48.dp)
                                 .clickable { onTogglePortalCheck(idx) }
                         ) {
                             Row(
@@ -220,14 +276,20 @@ private fun PortalsContent(
                     Spacer(Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
-                            onClick = onCompletePortal,
+                            onClick = {
+                                if (active.checks.all { it } || remSec <= 0) {
+                                    onCompletePortal()
+                                } else {
+                                    showIncompleteConfirm = true
+                                }
+                            },
                             colors = ButtonDefaults.buttonColors(containerColor = accentColor, contentColor = if (active.redPortal) Color.White else Color(0xFF04111F)),
                             modifier = Modifier
                                 .weight(1f)
                                 .height(48.dp)
                                 .testTag("complete_portal_button")
                         ) {
-                            Text("Concluir Portal", fontWeight = FontWeight.Bold)
+                            Text(if (remSec <= 0) "Fechar Portal" else "Concluir Portal", fontWeight = FontWeight.Bold)
                         }
                         OutlinedButton(
                             onClick = onAbandonPortal,
@@ -256,7 +318,15 @@ private fun PortalsContent(
                             FilterChip(
                                 selected = diffMult == mult,
                                 onClick = { onChangeDiff(mult) },
-                                label = { Text(label, fontSize = 11.sp, maxLines = 1) },
+                                label = {
+                                    Text(
+                                        text = label,
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                },
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = sys.accent.copy(alpha = 0.2f),
                                     selectedLabelColor = sys.accent
@@ -422,7 +492,10 @@ private fun CastleContent(
                             .height(48.dp)
                             .testTag("conquer_castle_floor_button")
                     ) {
-                        Text("Conquistar Andar $floor", fontWeight = FontWeight.Bold)
+                        Text(
+                            text = if (floor >= 100) "Repetir Andar 100 (MÁX)" else "Conquistar Andar $floor",
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
             }

@@ -418,7 +418,9 @@ fun GuildScreen(
                                     Text(
                                         text = opt.categoryLabel.substringBefore(" "),
                                         fontSize = 11.sp,
-                                        maxLines = 1
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 },
                                 colors = FilterChipDefaults.filterChipColors(
@@ -506,7 +508,10 @@ fun GuildScreen(
                             Text(
                                 text = c.playerName + if (c.playerId == currentUserId) " (Você)" else "",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Color.White
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f).padding(end = 8.dp)
                             )
                             Text(
                                 text = "${c.damage} dano · ${c.attacks}x",

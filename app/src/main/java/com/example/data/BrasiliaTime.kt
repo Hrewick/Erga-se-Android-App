@@ -37,7 +37,7 @@ object BrasiliaTime {
 
     fun getWeekKey(nowMs: Long = System.currentTimeMillis()): String {
         val c = calendar(nowMs)
-        val year = c.get(Calendar.YEAR)
+        val year = if (c.isWeekDateSupported) c.weekYear else c.get(Calendar.YEAR)
         val week = c.get(Calendar.WEEK_OF_YEAR)
         return String.format(Locale.ROOT, "%04d-W%02d", year, week)
     }
@@ -47,7 +47,7 @@ object BrasiliaTime {
         val elapsed = c.get(Calendar.HOUR_OF_DAY) * 3600 +
             c.get(Calendar.MINUTE) * 60 +
             c.get(Calendar.SECOND)
-        return (86400 - elapsed).coerceAtLeast(0)
+        return if (elapsed == 0) 0 else (86400 - elapsed).coerceAtLeast(0)
     }
 
     fun formatCountdown(totalSeconds: Int): String {

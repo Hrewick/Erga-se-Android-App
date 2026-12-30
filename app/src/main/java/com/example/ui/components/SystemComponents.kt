@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -50,11 +52,13 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -72,6 +76,7 @@ import com.example.data.PlayerGameState
 import com.example.data.WorkoutEngine
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalSystemColors
+import com.example.ui.util.AvatarImageUtils
 
 @Composable
 fun SystemBackground(
@@ -172,18 +177,19 @@ fun SystemHeaderRow(
 fun GlowProgressBar(
     progress: Float,
     color: Color,
-    trackColor: Color = Color(0xFF040914),
+    trackColor: Color? = null,
     height: Dp = 10.dp,
     modifier: Modifier = Modifier
 ) {
     val sys = LocalSystemColors.current
+    val resolvedTrack = trackColor ?: sys.backgroundBottom
     val safeProgress = progress.coerceIn(0f, 1f)
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(height)
             .clip(RoundedCornerShape(999.dp))
-            .background(trackColor)
+            .background(resolvedTrack)
             .border(1.dp, sys.border.copy(alpha = 0.65f), RoundedCornerShape(999.dp))
     ) {
         if (safeProgress > 0f) {
@@ -228,7 +234,21 @@ fun HunterAvatar(
             .border(1.5.dp, stroke.copy(alpha = 0.85f), RoundedCornerShape(10.dp)),
         contentAlignment = Alignment.Center
     ) {
-        if (photoUrl.isNotBlank()) {
+        val localBitmap = remember(photoUrl) {
+            if (photoUrl.startsWith("data:image/")) {
+                AvatarImageUtils.decodeDataUriToBitmap(photoUrl)?.asImageBitmap()
+            } else {
+                null
+            }
+        }
+        if (localBitmap != null) {
+            Image(
+                bitmap = localBitmap,
+                contentDescription = name,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop
+            )
+        } else if (photoUrl.isNotBlank() && photoUrl.startsWith("http")) {
             AsyncImage(
                 model = photoUrl,
                 contentDescription = name,
@@ -497,7 +517,8 @@ fun SubTabSegmentedRow(
                         shape = RoundedCornerShape(9.dp)
                     )
                     .clickable { onSelect(idx) }
-                    .padding(vertical = 12.dp, horizontal = 8.dp)
+                    .heightIn(min = 48.dp)
+                    .padding(vertical = 10.dp, horizontal = 8.dp)
                     .testTag("subtab_$idx"),
                 contentAlignment = Alignment.Center
             ) {

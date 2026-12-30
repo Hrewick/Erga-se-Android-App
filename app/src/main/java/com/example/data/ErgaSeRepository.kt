@@ -21,6 +21,13 @@ class ErgaSeRepository(private val db: FirebaseFirestore) {
         auth.currentUser?.uid
             ?: throw IllegalStateException("Usuário precisa estar autenticado com o Google.")
 
+    private fun sanitizePhotoUrl(raw: String): String {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return ""
+        val allowed = trimmed.startsWith("https://") || trimmed.startsWith("data:image/jpeg;base64,")
+        return if (allowed && trimmed.length <= 50_000) trimmed else ""
+    }
+
     fun observeUserSave(userId: String): Flow<PlayerGameState?> =
         db.collection("users").document(userId)
             .snapshots()
@@ -120,12 +127,24 @@ class ErgaSeRepository(private val db: FirebaseFirestore) {
                 "shadows" to state.shadows.take(20).map { it.toMap() },
                 "friendUids" to state.friendUids.take(100),
                 "muted" to state.muted,
+                "musicEnabled" to state.musicEnabled,
+                "musicVolume" to state.musicVolume.coerceIn(0f, 1f).toDouble(),
+                "sfxEnabled" to state.sfxEnabled,
+                "vibrationEnabled" to state.vibrationEnabled,
+                "notificationsEnabled" to state.notificationsEnabled,
                 "alarmTime" to state.alarmTime.take(10),
                 "activeRaidRoom" to WorkoutEngine.normalizeRoomCode(state.activeRaidRoom),
                 "dailyBossTracker" to state.dailyBossTracker.toMap(),
                 "bossTrial" to state.bossTrial.toMap(),
+                "strArmState" to state.strArm.toMap(),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
+            val safePhoto = sanitizePhotoUrl(state.photoUrl)
+            if (safePhoto.isNotEmpty()) {
+                payload["photoUrl"] = safePhoto
+            } else {
+                payload["photoUrl"] = ""
+            }
             if (isInitialCreate) {
                 payload["createdAt"] = FieldValue.serverTimestamp()
             }
@@ -168,8 +187,9 @@ class ErgaSeRepository(private val db: FirebaseFirestore) {
                 "friendCode" to friendCode,
                 "updatedAt" to FieldValue.serverTimestamp()
             )
-            if (state.photoUrl.isNotBlank()) {
-                cardMap["photoUrl"] = state.photoUrl.take(500)
+            val safePhoto = sanitizePhotoUrl(state.photoUrl)
+            if (safePhoto.isNotEmpty()) {
+                cardMap["photoUrl"] = safePhoto
             }
             db.collection("hunters").document(uid).set(cardMap).await()
 
@@ -423,6 +443,7 @@ class ErgaSeRepository(private val db: FirebaseFirestore) {
         return PlayerGameState(
             uid = uid,
             name = (data["name"] as? String ?: "Caçador").take(40),
+            photoUrl = sanitizePhotoUrl(data["photoUrl"] as? String ?: ""),
             avatarPreset = (data["avatarPreset"] as? String ?: "hunter").take(24),
             level = ((data["level"] as? Number)?.toInt() ?: 1).coerceIn(1, 120),
             xp = ((data["xp"] as? Number)?.toInt() ?: 0).coerceAtLeast(0),
@@ -454,12 +475,18 @@ class ErgaSeRepository(private val db: FirebaseFirestore) {
             shadows = shadowsRaw,
             friendUids = friendsRaw,
             muted = data["muted"] as? Boolean ?: false,
+            musicEnabled = data["musicEnabled"] as? Boolean ?: true,
+            musicVolume = ((data["musicVolume"] as? Number)?.toFloat() ?: 0.45f).coerceIn(0f, 1f),
+            sfxEnabled = data["sfxEnabled"] as? Boolean ?: true,
+            vibrationEnabled = data["vibrationEnabled"] as? Boolean ?: true,
+            notificationsEnabled = data["notificationsEnabled"] as? Boolean ?: false,
             alarmTime = data["alarmTime"] as? String ?: "19:00",
             activeRaidRoom = WorkoutEngine.normalizeRoomCode(data["activeRaidRoom"] as? String),
             dailyBossTracker = DailyBossTracker.fromRawMap(data["dailyBossTracker"] as? Map<*, *>),
             bossTrial = BossTrialProgress.fromRawMap(data["bossTrial"] as? Map<*, *>),
+            strArm = StrArmTrainingState.fromRawMap(data["strArmState"] as? Map<*, *>),
             createdAt = doc.getTimestamp("createdAt", est),
             updatedAt = doc.getTimestamp("updatedAt", est)
-        )
+        ).let { WorkoutEngine.migrateState(it) }
     }
 }

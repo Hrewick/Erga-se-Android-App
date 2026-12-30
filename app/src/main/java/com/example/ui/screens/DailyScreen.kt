@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -22,6 +23,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -29,16 +31,23 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.BrasiliaTime
 import com.example.data.PlayerGameState
+import com.example.data.StrArmFormulas
 import com.example.data.WorkoutEngine
 import com.example.ui.components.GlowProgressBar
 import com.example.ui.components.SystemHeaderRow
@@ -69,6 +78,46 @@ fun DailyScreen(
     val rankLocked = state.level >= rank.maxLvl && state.promoProgress < rank.promoGoal && rank.id != "S"
     val workout = WorkoutEngine.generateDailyWorkout(state, todayBr)
     val eqSummary = WorkoutEngine.getActiveEquipmentSummary(state)
+    val potionsOwned = state.consumables["potion"] ?: 0
+    var showPenaltyConfirm by remember { mutableStateOf(false) }
+
+    if (showPenaltyConfirm) {
+        AlertDialog(
+            onDismissRequest = { showPenaltyConfirm = false },
+            containerColor = sys.panelElevated,
+            title = { Text("Registrar falha na missão?", color = Color.White) },
+            text = {
+                Text(
+                    text = if (potionsOwned > 0) {
+                        "Você possui $potionsOwned Poção(ões) de Recuperação. Ao confirmar, 1 Poção será consumida automaticamente para proteger sua sequência e evitar a Zona de Penalidade."
+                    } else {
+                        "Você não possui Poção de Recuperação. Confirmar ativará a Zona de Penalidade, zerará sua sequência e bloqueará a Loja, promoções e ataques ao Boss até concluir a punição."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = sys.textPrimary
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showPenaltyConfirm = false
+                        onTriggerPenalty()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (potionsOwned > 0) sys.gold else sys.danger,
+                        contentColor = if (potionsOwned > 0) Color(0xFF221A00) else Color.White
+                    )
+                ) {
+                    Text(if (potionsOwned > 0) "Usar Poção e Proteger" else "Entrar na Penalidade")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPenaltyConfirm = false }) {
+                    Text("Cancelar", color = sys.accent)
+                }
+            }
+        )
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -77,9 +126,10 @@ fun DailyScreen(
     ) {
         if (state.penaltyMode) {
             item {
+                val penaltyPlan = StrArmFormulas.buildPenaltyPlan(state)
                 SystemWindowCard(
                     borderColor = sys.danger,
-                    backgroundColor = Color(0xFF24090D)
+                    backgroundColor = sys.panel
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -92,30 +142,34 @@ fun DailyScreen(
                             modifier = Modifier.size(20.dp)
                         )
                         Text(
-                            text = "ZONA DE PENALIDADE ATIVA",
+                            text = "ZONA DE PENALIDADE · ${penaltyPlan.severity.label.uppercase()} (×${penaltyPlan.severityMult})",
                             style = MaterialTheme.typography.titleSmall,
                             color = sys.danger
                         )
                     }
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = "Loja, promoções e ataques ao Boss estão bloqueados até concluir a punição de sobrevivência.",
+                        text = "Loja, promoções, alocação pendente e bônus de XP ficam pausados até concluir os 3 blocos (pontos consolidados preservados)." +
+                            if (penaltyPlan.triggersNextSessionRecovery) " Ao concluir: recuperação 24h ativa." else "",
                         style = MaterialTheme.typography.bodySmall,
                         color = Color(0xFFFECACA)
                     )
                     Spacer(Modifier.height(10.dp))
                     Surface(
                         shape = RoundedCornerShape(10.dp),
-                        color = Color(0xFF140507),
+                        color = sys.backgroundBottom,
                         border = BorderStroke(1.dp, sys.danger.copy(alpha = 0.55f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(12.dp)) {
-                            Text("Corrida / Polichinelos", style = MaterialTheme.typography.titleMedium, color = Color.White)
-                            Text("4 km ou 250 Polichinelos contínuos", style = MaterialTheme.typography.bodySmall, color = sys.textMuted)
+                            Text("1. Locomoção leve contínua", style = MaterialTheme.typography.titleMedium, color = Color.White)
+                            Text("${penaltyPlan.locomotionMinutes} min contínuos (sem corrida intensa)", style = MaterialTheme.typography.bodySmall, color = sys.textMuted)
                             Spacer(Modifier.height(6.dp))
-                            Text("Circuito de Punição", style = MaterialTheme.typography.titleMedium, color = Color.White)
-                            Text("50 Flexões + 50 Agachamentos + 2 min Prancha", style = MaterialTheme.typography.bodySmall, color = sys.textMuted)
+                            Text("2. Calistenia de resistência limpa", style = MaterialTheme.typography.titleMedium, color = Color.White)
+                            Text(penaltyPlan.calisthenicsBlock, style = MaterialTheme.typography.bodySmall, color = sys.textMuted)
+                            Spacer(Modifier.height(6.dp))
+                            Text("3. Isometria / Carry de tronco", style = MaterialTheme.typography.titleMedium, color = Color.White)
+                            Text(penaltyPlan.trunkBlock, style = MaterialTheme.typography.bodySmall, color = sys.textMuted)
                         }
                     }
                     Spacer(Modifier.height(12.dp))
@@ -250,7 +304,8 @@ fun DailyScreen(
                                 text = restLabel,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = sys.textMuted,
-                                maxLines = 1
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                         Text(
@@ -321,11 +376,12 @@ fun DailyScreen(
                         color = sys.panelElevated,
                         border = BorderStroke(1.dp, sys.border),
                         modifier = Modifier
+                            .heightIn(min = 48.dp)
                             .clickable { onStartRest(ex.restSec, ex.title) }
                             .testTag("rest_timer_$idx")
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 14.dp),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
@@ -355,13 +411,13 @@ fun DailyScreen(
             ) {
                 Button(
                     onClick = onClaimDaily,
-                    enabled = !state.dailyCompleted,
+                    enabled = !state.dailyCompleted && !state.penaltyMode,
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = sys.accent,
                         contentColor = Color(0xFF04111F),
-                        disabledContainerColor = sys.success.copy(alpha = 0.25f),
-                        disabledContentColor = sys.success
+                        disabledContainerColor = if (state.penaltyMode) sys.danger.copy(alpha = 0.22f) else sys.success.copy(alpha = 0.25f),
+                        disabledContentColor = if (state.penaltyMode) sys.danger else sys.success
                     ),
                     modifier = Modifier
                         .weight(1f)
@@ -369,13 +425,19 @@ fun DailyScreen(
                         .testTag("claim_daily_button")
                 ) {
                     Text(
-                        text = if (state.dailyCompleted) "Missão Concluída" else "Concluir Missão (+250 XP)",
-                        fontWeight = FontWeight.Bold
+                        text = when {
+                            state.dailyCompleted -> "Missão Concluída"
+                            state.penaltyMode -> "Bloqueado na Penalidade"
+                            else -> "Concluir Missão (+250 XP)"
+                        },
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 if (!state.penaltyMode) {
                     OutlinedButton(
-                        onClick = onTriggerPenalty,
+                        onClick = { showPenaltyConfirm = true },
                         border = BorderStroke(1.dp, sys.danger.copy(alpha = 0.7f)),
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier

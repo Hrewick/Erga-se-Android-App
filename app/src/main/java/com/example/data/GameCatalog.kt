@@ -11,12 +11,12 @@ object GameCatalog {
     )
 
     val RANKS = listOf(
-        RankDef("E", "Rank E", 1, 15, 3, "Conclua 3 Missões Diárias ou Portais Rank E para despertar para o Rank D."),
-        RankDef("D", "Rank D", 16, 32, 6, "Conclua 6 Portais Rank D para avançar ao Rank C."),
-        RankDef("C", "Rank C", 33, 50, 10, "Conclua a Quest de Mudança de Classe (10 desafios) para despertar como Necromante e atingir o Rank B."),
-        RankDef("B", "Rank B", 51, 68, 15, "Conclua 15 desafios de alto nível para evoluir ao Rank A."),
-        RankDef("A", "Rank A", 69, 84, 20, "Conclua 20 desafios Rank A para ascender ao Rank S."),
-        RankDef("S", "Rank S", 85, 120, 999, "Ápice alcançado: Monarca das Sombras.")
+        RankDef("E", "Rank E", 1, 10, 3, "Séries retas 3–5×5–8. Conclua 3 Missões/Portais Rank E para despertar para o Rank D."),
+        RankDef("D", "Rank D", 11, 20, 6, "Libera Top Set simples (RPE 7–8). Conclua 6 desafios para avançar ao Rank C."),
+        RankDef("C", "Rank C", 21, 30, 10, "Libera Rest-Pause (1×) e Carries curtos. Conclua 10 desafios para atingir o Rank B (Necromante)."),
+        RankDef("B", "Rank B", 31, 40, 15, "Libera Clusters curtos e Suitcase Carry. Conclua 15 desafios para evoluir ao Rank A."),
+        RankDef("A", "Rank A", 41, 50, 20, "Libera Clusters 4–5×[5×1] e Top Set + Back-off. Conclua 20 desafios para ascender ao Rank S."),
+        RankDef("S", "Rank S", 51, 120, 999, "Ápice STR–ARM: Clusters pesados, Wave Loading, Isometrias de pico e One-Arm estável.")
     )
 
     val CATALOG_ITEMS = listOf(
@@ -29,12 +29,12 @@ object GameCatalog {
         CatalogItem("kamish", "equipment", EquipSlot.WEAPON, "Ira de Kamish", 1100, mapOf(StatKey.FOR to 14, StatKey.AGI to 8), "+14 FOR, +8 AGI (Relíquia Dracônica)."),
         CatalogItem("igris_armor", "equipment", EquipSlot.ARMOR, "Armadura Carmesim", 360, mapOf(StatKey.VIT to 6, StatKey.FOR to 2), "+6 VIT, +2 FOR."),
         CatalogItem("monarch_armor", "equipment", EquipSlot.ARMOR, "Armadura do Monarca", 950, mapOf(StatKey.VIT to 12, StatKey.INT to 6), "+12 VIT, +6 INT."),
-        CatalogItem("demon_ring", "equipment", EquipSlot.ACCESSORY, "Anel do Lorde Demônio", 500, mapOf(StatKey.INT to 6, StatKey.SEN to 5), "+6 INT (+Ouro), +5 SEN."),
+        CatalogItem("demon_ring", "equipment", EquipSlot.ACCESSORY, "Anel do Lorde Demônio", 500, mapOf(StatKey.INT to 6, StatKey.SEN to 5), "+6 INT (+Ouro na Diária), +5 SEN."),
         CatalogItem("title_wolf", "title", EquipSlot.TITLE, "O Lobo Solitário", 150, mapOf(StatKey.AGI to 3, StatKey.SEN to 2), "+3 AGI, +2 SEN."),
-        CatalogItem("title_slayer", "title", EquipSlot.TITLE, "Assassino de Cavaleiros", 480, mapOf(StatKey.FOR to 6, StatKey.VIT to 4), "+6 FOR, +4 VIT."),
+        CatalogItem("title_slayer", "title", EquipSlot.TITLE, "Caçador de Cavaleiros", 480, mapOf(StatKey.FOR to 6, StatKey.VIT to 4), "+6 FOR, +4 VIT."),
         CatalogItem("title_castle_conqueror", "title", EquipSlot.TITLE, "Conquistador do Castelo", 760, mapOf(StatKey.FOR to 7, StatKey.INT to 6, StatKey.SEN to 4), "+7 FOR, +6 INT, +4 SEN."),
         CatalogItem("title_adversity", "title", EquipSlot.TITLE, "Superou a Adversidade", 980, mapOf(StatKey.VIT to 9, StatKey.AGI to 7, StatKey.FOR to 6), "+9 VIT, +7 AGI, +6 FOR."),
-        CatalogItem("title_monarch", "title", EquipSlot.TITLE, "Monarca das Sombras", 1200, mapOf(StatKey.FOR to 10, StatKey.AGI to 8, StatKey.VIT to 8, StatKey.INT to 8), "Bônus Supremo de Soberano.")
+        CatalogItem("title_monarch", "title", EquipSlot.TITLE, "Monarca das Sombras", 1200, mapOf(StatKey.FOR to 10, StatKey.AGI to 8, StatKey.VIT to 8, StatKey.INT to 8), "+10 FOR, +8 AGI, +8 VIT, +8 INT (Bônus Supremo).")
     )
 
     val BOSS_DROPS = listOf(

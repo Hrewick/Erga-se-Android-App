@@ -87,6 +87,22 @@ function buildUserSave(uid, overrides = {}) {
     activeRaidRoom: "AHJIN",
     dailyBossTracker: { dateBr: "2026-12-30", attacksUsed: 0, bonusAttacksEarned: 0 },
     bossTrial: { dateBr: "2026-12-30", unlockedAttacksToday: 0, selectedOptionIdx: 0, lastCompletedTitle: "" },
+    strArmState: {
+      schemaVersion: 1,
+      bodyWeightKg: 75.0,
+      mesoWeek: 1,
+      sessionsInWeek: 0,
+      rpeTarget: 7.0,
+      fatigueAccum: 0.0,
+      enduranceBonusMeters: 0,
+      enduranceBonusSec: 0,
+      penaltySeverity: "moderate",
+      nextSessionRecovery: false,
+      recoveryUntilMs: 0,
+      heldXpBonus: 0,
+      heldPoints: 0,
+      anchorLoads: { push: 40.0, pull: 40.0, squat: 60.0, hinge: 70.0, accessory: 12.0 },
+    },
     createdAt: now,
     updatedAt: now,
     ...overrides,
@@ -143,6 +159,13 @@ test("Private users/{uid} allows owner only and blocks cross-user reads/writes a
   await assertFails(
     aliceDb.collection("users").doc(ALICE_UID).update({
       isAdmin: true,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  // Reject invalid non-map strArmState
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      strArmState: "invalid",
       updatedAt: new Date(Date.now() - 500),
     })
   );
