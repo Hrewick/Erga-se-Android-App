@@ -13,4 +13,6 @@
     <string name="cd_auth_hero">Portal dimensional brilhando na escuridão</string>
     <string name="cd_boss_banner">Arena do Boss Semanal da Guilda</string>
     <string name="cd_portal_banner">Fenda dimensional do portal</string>
+    <string name="firebase_missing_title">Configuração do Sistema ausente</string>
+    <string name="firebase_missing_body">Este APK foi compilado sem app/google-services.json. Configure o secret GOOGLE_SERVICES_JSON (e DEBUG_KEYSTORE_BASE64) no GitHub Actions e gere um novo APK para ativar o Login com o Google e a sincronização na Guilda.</string>
 </resources>

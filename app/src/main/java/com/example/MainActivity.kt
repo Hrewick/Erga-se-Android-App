@@ -5,10 +5,16 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -23,6 +29,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -36,6 +45,7 @@ import com.example.data.MainTab
 import com.example.ui.components.ErgaSeBottomBar
 import com.example.ui.components.SystemBackground
 import com.example.ui.components.SystemToastOverlay
+import com.example.ui.components.SystemWindowCard
 import com.example.ui.components.TopSystemBar
 import com.example.ui.screens.AccountScreen
 import com.example.ui.screens.AuthScreen
@@ -47,6 +57,7 @@ import com.example.ui.screens.StatusEquipScreen
 import com.example.ui.theme.ErgaSeTheme
 import com.example.viewmodel.ErgaSeViewModel
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
@@ -69,6 +80,13 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun AppNavigation() {
+    val context = LocalContext.current
+    val isFirebaseInitialized = remember { FirebaseApp.getApps(context).isNotEmpty() }
+    if (!isFirebaseInitialized) {
+        MissingFirebaseConfigScreen()
+        return
+    }
+
     val auth = Firebase.auth
     var currentUser by remember { mutableStateOf(auth.currentUser) }
 
@@ -92,6 +110,42 @@ private fun AppNavigation() {
                 photoUrl = user.photoUrl?.toString() ?: "",
                 onSignedOut = { currentUser = null }
             )
+        }
+    }
+}
+
+@Composable
+private fun MissingFirebaseConfigScreen() {
+    SystemBackground {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(24.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            SystemWindowCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 480.dp)
+            ) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = stringResource(R.string.firebase_missing_title),
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        textAlign = TextAlign.Center
+                    )
+                    Text(
+                        text = stringResource(R.string.firebase_missing_body),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
         }
     }
 }

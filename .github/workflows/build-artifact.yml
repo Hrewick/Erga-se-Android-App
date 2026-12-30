@@ -104,16 +104,28 @@ jobs:
               -keysize 2048 \
               -validity 10000 \
               -dname "CN=Android Debug,O=Android,C=US"
+            echo "Ephemeral CI keystore fingerprints:"
+            keytool -list -v -keystore debug.keystore -alias androiddebugkey -storepass android -keypass android | grep -E "SHA1:|SHA256:" || true
           fi
 
           if [ ! -s app/google-services.json ] && [ -n "${GOOGLE_SERVICES_JSON:-}" ]; then
             echo "Restoring app/google-services.json from GOOGLE_SERVICES_JSON secret..."
             mkdir -p app
-            printf '%s\n' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+            TRIMMED_GS="$(printf '%s' "$GOOGLE_SERVICES_JSON" | sed 's/^[[:space:]]*//')"
+            if printf '%s' "$TRIMMED_GS" | grep -q '^{'; then
+              printf '%s\n' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+            else
+              printf '%s' "$GOOGLE_SERVICES_JSON" | tr -d '\r\n ' | base64 -d > app/google-services.json || rm -f app/google-services.json
+            fi
           fi
 
-          if [ ! -s app/google-services.json ]; then
-            echo "::warning::app/google-services.json is missing from the repository and GOOGLE_SERVICES_JSON secret is not set; the APK can build, but Google Sign-In and Firestore require this file."
+          if [ -s app/google-services.json ]; then
+            python3 -c "import json; d=json.load(open('app/google-services.json')); assert 'project_info' in d and 'client' in d" || {
+              echo "::error::app/google-services.json is not valid Firebase JSON."
+              exit 1
+            }
+          else
+            echo "::warning::app/google-services.json is missing from the repository and GOOGLE_SERVICES_JSON secret is not set; the APK will build without Firebase (Google Sign-In and Firestore disabled until configured)."
           fi
 
       - name: Build debug APK
