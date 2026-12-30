@@ -17,4 +17,9 @@
     <string name="firebase_missing_body">Este APK foi compilado sem app/google-services.json. Configure o secret GOOGLE_SERVICES_JSON (e DEBUG_KEYSTORE_BASE64) no GitHub Actions e gere um novo APK para ativar o Login com o Google e a sincronização na Guilda.</string>
     <string name="cd_change_photo">Mudar foto de perfil</string>
     <string name="cd_shop_banner">Cofre e arsenal místico da Loja do Sistema</string>
+    <string name="cd_launch_logo">Emblema do Erga-se</string>
+    <string name="cd_launch_key_art">Arte principal do caçador despertando com sombras</string>
+    <string name="cd_daily_banner">Arena de treinamento da Missão Diária</string>
+    <string name="cd_status_banner">Santuário do caçador na aba Status</string>
+    <string name="cd_equip_banner">Arsenal e armadura das sombras</string>
 </resources>

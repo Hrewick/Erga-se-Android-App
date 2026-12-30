@@ -5,6 +5,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,6 +51,7 @@ import com.example.auth.signOutGoogle
 import com.example.data.BrasiliaTime
 import com.example.data.ErgaSeRepository
 import com.example.data.MainTab
+import com.example.data.UiSyncState
 import com.example.notifications.WorkoutReminderManager
 import com.example.ui.components.ErgaSeBottomBar
 import com.example.ui.components.SystemBackground
@@ -56,6 +62,7 @@ import com.example.ui.screens.AccountScreen
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.DailyScreen
 import com.example.ui.screens.GuildScreen
+import com.example.ui.screens.LaunchIntroScreen
 import com.example.ui.screens.PortalsCastleScreen
 import com.example.ui.screens.ShopScreen
 import com.example.ui.screens.StatusEquipScreen
@@ -103,6 +110,8 @@ private fun AppNavigation() {
 
     val auth = Firebase.auth
     var currentUser by remember { mutableStateOf(auth.currentUser) }
+    var introDone by rememberSaveable { mutableStateOf(false) }
+    var shellDataReady by remember { mutableStateOf(false) }
 
     DisposableEffect(Unit) {
         val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
@@ -113,16 +122,35 @@ private fun AppNavigation() {
     }
 
     val user = currentUser
-    if (user == null) {
-        AuthScreen(onAuthSuccess = { currentUser = auth.currentUser })
-    } else {
-        key(user.uid) {
-            ErgaSeAuthenticatedShell(
-                currentUserId = user.uid,
-                userEmail = user.email ?: "",
-                displayName = user.displayName ?: "Caçador",
-                photoUrl = user.photoUrl?.toString() ?: "",
-                onSignedOut = { currentUser = null }
+    val isDataReady = user == null || shellDataReady
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        if (user == null) {
+            AuthScreen(onAuthSuccess = { currentUser = auth.currentUser })
+        } else {
+            key(user.uid) {
+                ErgaSeAuthenticatedShell(
+                    currentUserId = user.uid,
+                    userEmail = user.email ?: "",
+                    displayName = user.displayName ?: "Caçador",
+                    photoUrl = user.photoUrl?.toString() ?: "",
+                    onSignedOut = {
+                        shellDataReady = false
+                        currentUser = null
+                    },
+                    onSyncReadyChanged = { ready -> shellDataReady = ready }
+                )
+            }
+        }
+
+        AnimatedVisibility(
+            visible = !introDone,
+            exit = fadeOut(tween(420, easing = FastOutSlowInEasing)) +
+                scaleOut(targetScale = 1.05f, animationSpec = tween(420, easing = FastOutSlowInEasing))
+        ) {
+            LaunchIntroScreen(
+                isDataReady = isDataReady,
+                onFinished = { introDone = true }
             )
         }
     }
@@ -170,7 +198,8 @@ private fun ErgaSeAuthenticatedShell(
     userEmail: String,
     displayName: String,
     photoUrl: String,
-    onSignedOut: () -> Unit
+    onSignedOut: () -> Unit,
+    onSyncReadyChanged: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -195,6 +224,9 @@ private fun ErgaSeAuthenticatedShell(
 
     val state by viewModel.state.collectAsStateWithLifecycle()
     val syncState by viewModel.syncState.collectAsStateWithLifecycle()
+    LaunchedEffect(syncState) {
+        onSyncReadyChanged(syncState !is UiSyncState.Loading)
+    }
     val toast by viewModel.toast.collectAsStateWithLifecycle()
     val nowMs by viewModel.nowMs.collectAsStateWithLifecycle()
     val restSecondsLeft by viewModel.restSecondsLeft.collectAsStateWithLifecycle()

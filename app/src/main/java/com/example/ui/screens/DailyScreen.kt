@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Warning
@@ -41,16 +42,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.data.BrasiliaTime
 import com.example.data.PlayerGameState
 import com.example.data.StrArmFormulas
 import com.example.data.WorkoutEngine
 import com.example.ui.components.GlowProgressBar
 import com.example.ui.components.SystemHeaderRow
+import com.example.ui.components.SystemHeroBanner
 import com.example.ui.components.SystemWindowCard
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalSystemColors
@@ -124,6 +128,26 @@ fun DailyScreen(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        item {
+            SystemHeroBanner(
+                imageRes = R.drawable.img_daily_banner_1798663141725,
+                contentDescription = stringResource(R.string.cd_daily_banner),
+                eyebrow = if (state.penaltyMode) "ZONA DE PENALIDADE" else "STR–ARM · SEMANA ${state.strArm.mesoWeek}",
+                title = if (state.penaltyMode) "Punição Ativa" else "Missão Diária",
+                subtitle = if (state.penaltyMode) {
+                    "Conclua os 3 blocos para liberar sua progressão."
+                } else {
+                    workout.cycleLabel
+                },
+                icon = if (state.penaltyMode) Icons.Filled.Warning else Icons.Filled.FitnessCenter,
+                badgeText = countdown,
+                badgeIcon = Icons.Filled.Timer,
+                accentColor = if (state.penaltyMode) sys.danger else sys.accent,
+                badgeColor = if (state.penaltyMode) sys.danger else sys.gold,
+                borderColor = if (state.penaltyMode) sys.danger.copy(alpha = 0.7f) else sys.accent.copy(alpha = 0.55f)
+            )
+        }
+
         if (state.penaltyMode) {
             item {
                 val penaltyPlan = StrArmFormulas.buildPenaltyPlan(state)

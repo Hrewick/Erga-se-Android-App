@@ -17,6 +17,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalIconButton
@@ -35,10 +39,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.data.EquipSlot
 import com.example.data.GameCatalog
 import com.example.data.PlayerGameState
@@ -48,6 +54,7 @@ import com.example.data.WorkoutEngine
 import com.example.ui.components.GlowProgressBar
 import com.example.ui.components.SubTabSegmentedRow
 import com.example.ui.components.SystemHeaderRow
+import com.example.ui.components.SystemHeroBanner
 import com.example.ui.components.SystemWindowCard
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalSystemColors
@@ -104,6 +111,21 @@ private fun StatusContent(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
+            SystemHeroBanner(
+                imageRes = R.drawable.img_status_banner_1798663140431,
+                contentDescription = stringResource(R.string.cd_status_banner),
+                eyebrow = "PERFIL DO CAÇADOR · ${rank.name.uppercase()}",
+                title = "Janela de Status",
+                subtitle = WorkoutEngine.getDominantFocusLabel(eff),
+                icon = Icons.Filled.Bolt,
+                badgeText = "${state.points} PTS",
+                badgeIcon = Icons.Filled.Star,
+                accentColor = sys.accent,
+                badgeColor = sys.gold
+            )
+        }
+
+        item {
             SystemWindowCard {
                 SystemHeaderRow(
                     title = "[JANELA DE STATUS]",
@@ -125,27 +147,91 @@ private fun StatusContent(
                     SummaryChip("Sequência", "${state.streak} dias", Color.White, Modifier.weight(1f))
                     SummaryChip("Poder Total", power.toString(), sys.accent, Modifier.weight(1f))
                 }
-                Spacer(Modifier.height(10.dp))
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = sys.accent.copy(alpha = 0.1f),
-                    border = BorderStroke(1.dp, sys.accent.copy(alpha = 0.4f)),
-                    modifier = Modifier.fillMaxWidth()
+                Spacer(Modifier.height(12.dp))
+
+                // Minimalist 2x3 formula bonus grid
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = WorkoutEngine.getDominantFocusLabel(eff) +
-                            "\nFOR +${"%.1f".format(mods.strLoadBonusPct)}% carga / +${"%.1f".format(mods.strCeilingBonusPct)}% teto" +
-                            " · AGI -${mods.agiRestReductionSec}s desc / stab ${mods.agiStabilityScore}" +
-                            "\nVIT -${mods.vitFatigueReductionPct.toInt()}% fadiga / +${"%.1f".format(mods.vitVolToleranceBonus * 100)}% vol" +
-                            " · SEN +${mods.senIsoBonusSec}s iso" +
-                            " · INT +${mods.intDailyGoldBonus} Ouro" +
-                            " · INT/SEN +${mods.intPerXpBonusPct.toInt()}% XP" +
-                            (if (mods.deloadWarning) " · ⚠ Deload" else ""),
-                        style = MaterialTheme.typography.bodySmall,
+                        text = "BÔNUS ATIVOS (BASE + EQUIP.)",
+                        fontFamily = JetBrainsMonoFontFamily,
                         fontWeight = FontWeight.Bold,
-                        color = sys.accent,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        fontSize = 10.sp,
+                        letterSpacing = 1.sp,
+                        color = sys.textMuted
                     )
+                    if (mods.deloadWarning) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Warning,
+                                contentDescription = null,
+                                tint = sys.gold,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = "DELOAD",
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 10.sp,
+                                color = sys.gold
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        FormulaStatPill(
+                            tag = "FOR",
+                            value = "+${"%.1f".format(mods.strLoadBonusPct)}% carga",
+                            accent = sys.accent,
+                            modifier = Modifier.weight(1f)
+                        )
+                        FormulaStatPill(
+                            tag = "AGI",
+                            value = "-${mods.agiRestReductionSec}s desc",
+                            accent = sys.accent,
+                            modifier = Modifier.weight(1f)
+                        )
+                        FormulaStatPill(
+                            tag = "VIT",
+                            value = "-${mods.vitFatigueReductionPct.toInt()}% fad.",
+                            accent = sys.success,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        FormulaStatPill(
+                            tag = "SEN",
+                            value = "+${mods.senIsoBonusSec}s iso",
+                            accent = sys.purple,
+                            modifier = Modifier.weight(1f)
+                        )
+                        FormulaStatPill(
+                            tag = "INT",
+                            value = "+${mods.intDailyGoldBonus} G",
+                            accent = sys.gold,
+                            modifier = Modifier.weight(1f)
+                        )
+                        FormulaStatPill(
+                            tag = "XP",
+                            value = "+${mods.intPerXpBonusPct.toInt()}% bônus",
+                            accent = sys.gold,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
                 }
             }
         }
@@ -280,6 +366,46 @@ private fun SummaryChip(label: String, value: String, valueColor: Color, modifie
 }
 
 @Composable
+private fun FormulaStatPill(
+    tag: String,
+    value: String,
+    accent: Color,
+    modifier: Modifier = Modifier
+) {
+    val sys = LocalSystemColors.current
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = sys.backgroundBottom.copy(alpha = 0.65f),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.28f)),
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = tag,
+                fontFamily = JetBrainsMonoFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 10.sp,
+                letterSpacing = 0.8.sp,
+                color = accent,
+                maxLines = 1
+            )
+            Text(
+                text = value,
+                fontFamily = JetBrainsMonoFontFamily,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
 private fun EquipAndShadowsContent(
     state: PlayerGameState,
     onToggleEquipItem: (String) -> Unit,
@@ -287,12 +413,27 @@ private fun EquipAndShadowsContent(
 ) {
     val sys = LocalSystemColors.current
     val ownedGear = GameCatalog.ALL_GEAR.filter { state.inventory.contains(it.id) }
+    val activeShadowsCount = state.shadows.count { it.equipped }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        item {
+            SystemHeroBanner(
+                imageRes = R.drawable.img_equip_banner_1798663140869,
+                contentDescription = stringResource(R.string.cd_equip_banner),
+                eyebrow = "EXÉRCITO & RELÍQUIAS",
+                title = "Equip. & Sombras",
+                subtitle = "Bônus aplicados diretamente nas fórmulas de treino e recompensas.",
+                icon = Icons.Filled.Shield,
+                badgeText = "$activeShadowsCount/3 ATIVAS",
+                accentColor = sys.purple,
+                badgeColor = sys.purple
+            )
+        }
+
         item {
             SystemWindowCard {
                 SystemHeaderRow(title = "[ARSENAL DO CAÇADOR]", badge = "4 SLOTS")
