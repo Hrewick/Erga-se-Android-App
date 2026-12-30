@@ -55,10 +55,17 @@ object StrArmFormulas {
 
     data class StatusModifiers(
         val strCeilingBonusPct: Double,    // +0.5% per pt above 10, cap +15%
-        val vitFatigueReductionPct: Double,// -1% per pt above 10, cap -20%
-        val vitVolToleranceBonus: Double,  // small extra capacity on S1–S4
-        val agiStabilityScore: Int,        // 0..100 for Rank S unilateral validation
-        val intPerXpBonusPct: Double,      // +1% consistency XP per pt above 10, cap +25%
+        val strLoadBonusPct: Double,       // +0.4% per pt above 10, cap +10% (applied over saved anchor)
+        val agiRestReductionSec: Int,      // -1s rest per pt above 10, cap -25s
+        val agiDistBonusMeters: Int,       // +1m carry every 2 pts above 10, cap +15m
+        val agiStabilityScore: Int,        // 50..100 for Rank S unilateral validation (>= 60 / AGI 15)
+        val vitFatigueReductionPct: Double,// -1% fatigue per pt above 10, cap -20%
+        val vitVolToleranceBonus: Double,  // +0.5% vol tolerance per pt above 10, cap +10%
+        val vitEndLoadBonusPct: Double,    // +0.5% carry load per pt above 10, cap +10%
+        val senIsoBonusSec: Int,           // +2s isometric hold per pt above 10, cap +30s
+        val intDailyGoldBonus: Int,        // +3 gold per INT pt above 10 on Daily
+        val intQuestGoldBonus: Int,        // +2 gold per INT pt above 10 on Portals/Castle/Raid/Duels
+        val intPerXpBonusPct: Double,      // +1% consistency XP per INT+SEN pt above 10, cap +25%
         val deloadThreshold: Double,       // lowered earlier by INT/SEN
         val deloadWarning: Boolean
     )
@@ -194,7 +201,8 @@ object StrArmFormulas {
         useSmallPlate: Boolean = false,
         isCompound: Boolean = true,
         enduranceBonusMeters: Int = 0,
-        enduranceBonusSec: Int = 0
+        enduranceBonusSec: Int = 0,
+        statusMods: StatusModifiers? = null
     ): EssencePrescription {
         val safeRank = rankIdx.coerceIn(0, 5)
         val safeWeek = week.coerceIn(1, 4)
@@ -209,32 +217,43 @@ object StrArmFormulas {
         val rankMult = rankMultForIdx(safeRank)
         val levelMult = getLevelMult(levelInRank)
         val rpeFactor = getRpeFactor(effectiveRpe)
+        val strLoadFactor = 1.0 + ((statusMods?.strLoadBonusPct ?: 0.0) / 100.0)
+        val vitEndFactor = 1.0 + ((statusMods?.vitEndLoadBonusPct ?: 0.0) / 100.0)
+        val vitVolFactor = 1.0 + (statusMods?.vitVolToleranceBonus ?: 0.0)
+        val agiRestCut = statusMods?.agiRestReductionSec ?: 0
+        val agiDistBonus = statusMods?.agiDistBonusMeters ?: 0
+        val senIsoBonus = statusMods?.senIsoBonusSec ?: 0
 
         // 1. HYPERTROPHY (primary focus: volume, ROM, mechanical tension)
         val hypLoad = roundToStep(
-            safeAnchor * (0.74 + 0.02 * safeRank) * (0.94 + 0.03 * safeWeek) * rpeFactor,
+            safeAnchor * (0.74 + 0.02 * safeRank) * (0.94 + 0.03 * safeWeek) * rpeFactor * strLoadFactor,
             step
         )
 
         // 2. STRENGTH (Powerlifting / Streetlifting — neural base preserved)
         val strLoad = roundToStep(
-            safeAnchor * wp.loadMult * clamp(levelMult, 0.96, 1.04) * rpeFactor,
+            safeAnchor * wp.loadMult * clamp(levelMult, 0.96, 1.04) * rpeFactor * strLoadFactor,
             step
         )
 
         // 3. ENDURANCE / CARRY (Strongman — decoupled from peak max)
         val endLoad = roundToStep(
-            safeBw * (0.45 + 0.10 * safeRank) * (0.92 + 0.04 * safeWeek),
+            safeBw * (0.45 + 0.10 * safeRank) * (0.92 + 0.04 * safeWeek) * vitEndFactor,
             2.5
         )
-        val endDist = (round(25.0 + 5.0 * safeRank + (if (safeWeek == 3) 10.0 else 0.0)).toInt() + enduranceBonusMeters)
-            .coerceIn(20, 120)
-        val endSec = (30 + (if (safeWeek == 3) 15 else if (safeWeek == 2) 10 else 0) + enduranceBonusSec)
-            .coerceIn(25, 90)
+        val baseDist = round(25.0 + 5.0 * safeRank + (if (safeWeek == 3) 10.0 else 0.0)).toInt()
+        val endDist = (round(baseDist * vitVolFactor).toInt() + enduranceBonusMeters + agiDistBonus)
+            .coerceIn(20, 140)
+        val baseSec = 30 + (if (safeWeek == 3) 15 else if (safeWeek == 2) 10 else 0)
+        val endSec = (baseSec + enduranceBonusSec + senIsoBonus)
+            .coerceIn(25, 120)
 
-        val hypSets = max(3, round((if (safeRank <= 1) 3 else 4) * wp.hypVolMult).toInt())
+        val hypSets = max(3, round((if (safeRank <= 1) 3 else 4) * wp.hypVolMult * vitVolFactor).toInt())
         val strSets = max(2, round((if (safeRank <= 1) 2 else 3) * wp.volMult).toInt())
-        val endSets = max(2, round(3 * wp.volMult).toInt())
+        val endSets = max(2, round(3 * wp.volMult * vitVolFactor).toInt())
+
+        val baseHypRest = if (isCompound) 120 else 90
+        val baseStrRest = if (safeRank <= 1) 180 else 210
 
         return EssencePrescription(
             hypLoadKg = hypLoad,
@@ -247,8 +266,8 @@ object StrArmFormulas {
             strRepsLabel = if (safeRank == 0) "5–8 reps" else "3–5 reps",
             endDistanceMeters = endDist,
             endTimeSeconds = endSec,
-            hypRestSec = if (isCompound) 120 else 90,
-            strRestSec = if (safeRank <= 1) 180 else 210,
+            hypRestSec = (baseHypRest - agiRestCut).coerceIn(60, 180),
+            strRestSec = (baseStrRest - agiRestCut).coerceIn(90, 300),
             rirTarget = wp.rirTarget,
             rpeTarget = effectiveRpe,
             weekLabel = wp.label,
@@ -284,18 +303,30 @@ object StrArmFormulas {
     }
 
     /**
-     * Status integration: NEVER replaces saved anchorLoad; only modifies ceiling/XP/fatigue/stability indicators.
+     * Status integration using EFFECTIVE stats (base + equipment + titles + shadows).
+     * Never overwrites saved anchorLoads; applies bounded modifiers to prescribed load,
+     * rest timers, carry distance, isometric hold, volume tolerance, fatigue, XP, and gold.
      */
     fun computeStatusModifiers(state: PlayerGameState): StatusModifiers {
-        val strPts = max(0, state.stats.forStat - 10)
-        val vitPts = max(0, state.stats.vit - 10)
-        val agiPts = max(0, state.stats.agi - 10)
-        val intPerPts = max(0, state.stats.intStat - 10) + max(0, state.stats.sen - 10)
+        val eff = WorkoutEngine.getEffectiveStats(state)
+        val strPts = max(0, eff.forStat - 10)
+        val vitPts = max(0, eff.vit - 10)
+        val agiPts = max(0, eff.agi - 10)
+        val senPts = max(0, eff.sen - 10)
+        val intPts = max(0, eff.intStat - 10)
+        val intPerPts = intPts + senPts
 
         val strCeilingBonusPct = (strPts * 0.5).coerceAtMost(15.0)
+        val strLoadBonusPct = (strPts * 0.4).coerceAtMost(10.0)
+        val agiRestReductionSec = agiPts.coerceAtMost(25)
+        val agiDistBonusMeters = (agiPts / 2).coerceAtMost(15)
+        val agiStabilityScore = (50 + agiPts * 2).coerceIn(50, 100)
         val vitFatigueReductionPct = (vitPts * 1.0).coerceAtMost(20.0)
         val vitVolToleranceBonus = (vitPts * 0.005).coerceAtMost(0.10)
-        val agiStabilityScore = (50 + agiPts * 2).coerceIn(50, 100)
+        val vitEndLoadBonusPct = (vitPts * 0.5).coerceAtMost(10.0)
+        val senIsoBonusSec = (senPts * 2).coerceAtMost(30)
+        val intDailyGoldBonus = intPts * 3
+        val intQuestGoldBonus = intPts * 2
         val intPerXpBonusPct = (intPerPts * 1.0).coerceAtMost(25.0)
         // Higher INT/SEN anticipates deload warning slightly earlier (lower fatigue threshold).
         val deloadThreshold = (75.0 - intPerPts * 0.5).coerceIn(55.0, 75.0)
@@ -303,9 +334,16 @@ object StrArmFormulas {
 
         return StatusModifiers(
             strCeilingBonusPct = strCeilingBonusPct,
+            strLoadBonusPct = strLoadBonusPct,
+            agiRestReductionSec = agiRestReductionSec,
+            agiDistBonusMeters = agiDistBonusMeters,
+            agiStabilityScore = agiStabilityScore,
             vitFatigueReductionPct = vitFatigueReductionPct,
             vitVolToleranceBonus = vitVolToleranceBonus,
-            agiStabilityScore = agiStabilityScore,
+            vitEndLoadBonusPct = vitEndLoadBonusPct,
+            senIsoBonusSec = senIsoBonusSec,
+            intDailyGoldBonus = intDailyGoldBonus,
+            intQuestGoldBonus = intQuestGoldBonus,
             intPerXpBonusPct = intPerXpBonusPct,
             deloadThreshold = deloadThreshold,
             deloadWarning = effectiveFatigue >= deloadThreshold

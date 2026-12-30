@@ -200,7 +200,8 @@ object WorkoutEngine {
             isBodyweightOnly = isBwOnly,
             isCompound = true,
             enduranceBonusMeters = sa.enduranceBonusMeters,
-            enduranceBonusSec = sa.enduranceBonusSec
+            enduranceBonusSec = sa.enduranceBonusSec,
+            statusMods = mods
         )
         val secRx = StrArmFormulas.calculatePrescription(
             anchorLoad = if (cycleIdx == 1) hingeAnchor else accAnchor,
@@ -213,7 +214,8 @@ object WorkoutEngine {
             useSmallPlate = !isBwOnly,
             isCompound = cycleIdx == 1,
             enduranceBonusMeters = sa.enduranceBonusMeters,
-            enduranceBonusSec = sa.enduranceBonusSec
+            enduranceBonusSec = sa.enduranceBonusSec,
+            statusMods = mods
         )
 
         val strProtocolNote = when {

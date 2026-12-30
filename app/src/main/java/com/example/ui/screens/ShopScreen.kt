@@ -1,35 +1,55 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.MonetizationOn
+import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import com.example.R
 import com.example.data.CatalogItem
 import com.example.data.ConsumableId
 import com.example.data.GameCatalog
 import com.example.data.PlayerGameState
-import com.example.ui.components.SystemHeaderRow
 import com.example.ui.components.SystemWindowCard
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalSystemColors
@@ -44,6 +64,10 @@ fun ShopScreen(
     val consumables = GameCatalog.CATALOG_ITEMS.filter { it.category == "consumable" }
     val gear = GameCatalog.CATALOG_ITEMS.filter { it.category == "equipment" }
     val titles = GameCatalog.CATALOG_ITEMS.filter { it.category == "title" }
+    val previewPainter = if (LocalInspectionMode.current) {
+        painterResource(R.drawable.img_shop_banner_1798660577374)
+    } else null
+    val bannerBorder = if (state.penaltyMode) sys.danger.copy(alpha = 0.7f) else sys.gold.copy(alpha = 0.5f)
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -51,24 +75,119 @@ fun ShopScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            SystemWindowCard {
-                SystemHeaderRow(
-                    title = "[LOJA DO SISTEMA]",
-                    badge = "OURO: ${state.gold}",
-                    badgeColor = sys.gold
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(16f / 7.5f)
+                    .clip(RoundedCornerShape(16.dp))
+                    .border(1.dp, bannerBorder, RoundedCornerShape(16.dp))
+            ) {
+                AsyncImage(
+                    model = R.drawable.img_shop_banner_1798660577374,
+                    contentDescription = stringResource(R.string.cd_shop_banner),
+                    placeholder = previewPainter,
+                    error = previewPainter,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
                 )
-                if (state.penaltyMode) {
-                    Text(
-                        text = "Loja bloqueada durante a Zona de Penalidade.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = sys.danger
-                    )
-                } else {
-                    Text(
-                        text = "Invista seu Ouro em poções de recuperação, relíquias e títulos de soberano.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = sys.textMuted
-                    )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.horizontalGradient(
+                                0.0f to sys.backgroundBottom.copy(alpha = 0.94f),
+                                0.58f to sys.backgroundBottom.copy(alpha = 0.78f),
+                                1.0f to Color.Transparent
+                            )
+                        )
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                0.0f to Color.Transparent,
+                                1.0f to sys.backgroundBottom.copy(alpha = 0.72f)
+                            )
+                        )
+                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (state.penaltyMode) Icons.Filled.Lock else Icons.Filled.Storefront,
+                                contentDescription = null,
+                                tint = if (state.penaltyMode) sys.danger else sys.gold,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = if (state.penaltyMode) "ACESSO RESTRITO" else "ARSENAL DO CAÇADOR",
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 10.sp,
+                                letterSpacing = 1.2.sp,
+                                color = if (state.penaltyMode) sys.danger else sys.accent
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = sys.backgroundBottom.copy(alpha = 0.85f),
+                            border = BorderStroke(1.dp, sys.gold.copy(alpha = 0.7f))
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.MonetizationOn,
+                                    contentDescription = null,
+                                    tint = sys.gold,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = "${state.gold} G",
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp,
+                                    color = sys.gold
+                                )
+                            }
+                        }
+                    }
+
+                    Column(
+                        modifier = Modifier.fillMaxWidth(0.72f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "Loja do Sistema",
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color.White
+                        )
+                        Text(
+                            text = if (state.penaltyMode) {
+                                "Compras bloqueadas até concluir a Zona de Penalidade."
+                            } else {
+                                "Poções, relíquias e títulos para evoluir seus status."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (state.penaltyMode) sys.danger else sys.textPrimary.copy(alpha = 0.88f)
+                        )
+                    }
                 }
             }
         }

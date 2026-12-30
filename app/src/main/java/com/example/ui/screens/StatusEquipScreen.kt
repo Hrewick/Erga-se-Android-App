@@ -134,9 +134,11 @@ private fun StatusContent(
                 ) {
                     Text(
                         text = WorkoutEngine.getDominantFocusLabel(eff) +
-                            " · FOR +${"%.1f".format(mods.strCeilingBonusPct)}% teto" +
-                            " · VIT -${mods.vitFatigueReductionPct.toInt()}% fadiga" +
-                            " · AGI stab ${mods.agiStabilityScore}" +
+                            "\nFOR +${"%.1f".format(mods.strLoadBonusPct)}% carga / +${"%.1f".format(mods.strCeilingBonusPct)}% teto" +
+                            " · AGI -${mods.agiRestReductionSec}s desc / stab ${mods.agiStabilityScore}" +
+                            "\nVIT -${mods.vitFatigueReductionPct.toInt()}% fadiga / +${"%.1f".format(mods.vitVolToleranceBonus * 100)}% vol" +
+                            " · SEN +${mods.senIsoBonusSec}s iso" +
+                            " · INT +${mods.intDailyGoldBonus} Ouro" +
                             " · INT/SEN +${mods.intPerXpBonusPct.toInt()}% XP" +
                             (if (mods.deloadWarning) " · ⚠ Deload" else ""),
                         style = MaterialTheme.typography.bodySmall,

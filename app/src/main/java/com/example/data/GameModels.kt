@@ -14,11 +14,11 @@ enum class MainTab {
 }
 
 enum class StatKey(val label: String, val desc: String) {
-    FOR("FOR", "Força Bruta · Carga & Empurrão"),
-    AGI("AGI", "Agilidade · Explosão & Recuperação"),
-    VIT("VIT", "Vitalidade · Volume & Resistência"),
-    SEN("SEN", "Sentidos · Controle & Pegada"),
-    INT("INT", "Inteligência · Ouro & Cadência Tática")
+    FOR("FOR", "Força · Carga, Empurrão & Dano Boss"),
+    AGI("AGI", "Agilidade · -Descanso, Estabilidade & Carry"),
+    VIT("VIT", "Vitalidade · -Fadiga, +Volume & Lastro"),
+    SEN("SEN", "Sentidos · +Isometria, Controle & XP"),
+    INT("INT", "Inteligência · +Ouro, +XP & Alerta Deload")
 }
 
 enum class EquipSlot(val label: String) {

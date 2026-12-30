@@ -356,7 +356,7 @@ class ErgaSeViewModel(
         val mods = StrArmFormulas.computeStatusModifiers(cur)
         val baseXp = 250
         val totalXp = (baseXp * (1.0 + mods.intPerXpBonusPct / 100.0)).roundToInt()
-        val bonusGold = (WorkoutEngine.getEffectiveStats(cur).intStat - 10).coerceAtLeast(0) * 3
+        val bonusGold = mods.intDailyGoldBonus
         val progressed = StrArmFormulas.advanceMesocycleOnWorkoutComplete(cur, completedClean = true)
         val updated = progressed.copy(
             dailyCompleted = true,
@@ -651,9 +651,12 @@ class ErgaSeViewModel(
             }
         }
 
+        val mods = StrArmFormulas.computeStatusModifiers(cur)
+        val portalXp = (session.rewardXp * (1.0 + mods.intPerXpBonusPct / 100.0)).roundToInt()
+        val portalGold = session.rewardGold + mods.intQuestGoldBonus
         val next = cur.copy(
-            xp = if (cur.penaltyMode) cur.xp else cur.xp + session.rewardXp,
-            gold = cur.gold + session.rewardGold,
+            xp = if (cur.penaltyMode) cur.xp else cur.xp + portalXp,
+            gold = cur.gold + portalGold,
             stats = nextStats,
             inventory = inv,
             shadows = addXpToEquippedShadows(shadows, 60),
@@ -665,15 +668,15 @@ class ErgaSeViewModel(
             dailyBossTracker = if (session.redPortal) {
                 tracker.copy(bonusAttacksEarned = (tracker.bonusAttacksEarned + 1).coerceAtMost(2))
             } else tracker,
-            strArm = if (cur.penaltyMode) cur.strArm.copy(heldXpBonus = cur.strArm.heldXpBonus + session.rewardXp) else cur.strArm
+            strArm = if (cur.penaltyMode) cur.strArm.copy(heldXpBonus = cur.strArm.heldXpBonus + portalXp) else cur.strArm
         )
         val (leveled, gained) = WorkoutEngine.applyLevelUp(next)
         _state.value = leveled
         persistState(leveled, false)
         _feedback.tryEmit(if (gained > 0) SystemFeedbackEvent.LevelUp else SystemFeedbackEvent.Check)
         val lvlMsg = if (gained > 0) " · +$gained Nível(is)!" else ""
-        val xpTag = if (cur.penaltyMode) "+${session.rewardXp} XP (retido)" else "+${session.rewardXp} XP"
-        showToast("Portal limpo! $xpTag, +${session.rewardGold} Ouro$lvlMsg$dropMsg")
+        val xpTag = if (cur.penaltyMode) "+$portalXp XP (retido)" else "+$portalXp XP"
+        showToast("Portal limpo! $xpTag, +$portalGold Ouro$lvlMsg$dropMsg")
     }
 
     fun conquerCastleFloor() {
@@ -683,11 +686,13 @@ class ErgaSeViewModel(
             return
         }
         val floor = cur.castleFloor
-        val xpGain = 220 + floor * 12
+        val mods = StrArmFormulas.computeStatusModifiers(cur)
+        val xpGain = ((220 + floor * 12) * (1.0 + mods.intPerXpBonusPct / 100.0)).roundToInt()
+        val goldGain = 150 + floor * 8 + mods.intQuestGoldBonus
         val updated = cur.copy(
             castleFloor = (floor + 1).coerceAtMost(100),
             xp = if (cur.penaltyMode) cur.xp else cur.xp + xpGain,
-            gold = cur.gold + 150 + floor * 8,
+            gold = cur.gold + goldGain,
             keyGate = cur.keyGate || floor >= 1,
             keyCartenon = cur.keyCartenon || floor >= 75,
             shadows = addXpToEquippedShadows(cur.shadows, 80),
@@ -698,7 +703,8 @@ class ErgaSeViewModel(
         persistState(leveled, false)
         _feedback.tryEmit(if (gained > 0) SystemFeedbackEvent.LevelUp else SystemFeedbackEvent.Check)
         val lvlMsg = if (gained > 0) " Subiu +$gained nível(is)!" else ""
-        showToast("Andar $floor conquistado! Avançou para o Andar ${leveled.castleFloor}.$lvlMsg")
+        val xpTag = if (cur.penaltyMode) "+$xpGain XP (retido)" else "+$xpGain XP"
+        showToast("Andar $floor conquistado! $xpTag, +$goldGain Ouro. Andar ${leveled.castleFloor}.$lvlMsg")
     }
 
     // --- GUILD, FRIENDS, BOSS RAID & DUELS ---
@@ -814,19 +820,22 @@ class ErgaSeViewModel(
             repository.markRaidContributionClaimed(_raidRoom.value, BrasiliaTime.getWeekKey(), myContrib)
                 .onSuccess {
                     val cur = _state.value
+                    val mods = StrArmFormulas.computeStatusModifiers(cur)
+                    val totalXp = (xpReward * (1.0 + mods.intPerXpBonusPct / 100.0)).roundToInt()
+                    val totalGold = goldReward + mods.intQuestGoldBonus
                     val updated = cur.copy(
-                        xp = if (cur.penaltyMode) cur.xp else cur.xp + xpReward,
-                        gold = cur.gold + goldReward,
+                        xp = if (cur.penaltyMode) cur.xp else cur.xp + totalXp,
+                        gold = cur.gold + totalGold,
                         guildHonor = cur.guildHonor + honorReward,
-                        strArm = if (cur.penaltyMode) cur.strArm.copy(heldXpBonus = cur.strArm.heldXpBonus + xpReward) else cur.strArm
+                        strArm = if (cur.penaltyMode) cur.strArm.copy(heldXpBonus = cur.strArm.heldXpBonus + totalXp) else cur.strArm
                     )
                     val (leveled, gained) = WorkoutEngine.applyLevelUp(updated)
                     _state.value = leveled
                     persistState(leveled, false)
                     _feedback.tryEmit(if (gained > 0) SystemFeedbackEvent.LevelUp else SystemFeedbackEvent.Check)
                     val lvlMsg = if (gained > 0) " Subiu +$gained nível(is)!" else ""
-                    val xpTag = if (cur.penaltyMode) "+$xpReward XP (retido)" else "+$xpReward XP"
-                    showToast("Recompensa resgatada: $xpTag, +$goldReward Ouro, +$honorReward Honra!$lvlMsg")
+                    val xpTag = if (cur.penaltyMode) "+$totalXp XP (retido)" else "+$totalXp XP"
+                    showToast("Recompensa resgatada: $xpTag, +$totalGold Ouro, +$honorReward Honra!$lvlMsg")
                 }
                 .onFailure { err ->
                     showToast(err.localizedMessage ?: "Erro ao resgatar recompensa.")
@@ -888,10 +897,12 @@ class ErgaSeViewModel(
             repository.completeChallenge(challenge)
                 .onSuccess {
                     val cur = _state.value
-                    val duelXp = challenge.xp.toInt()
+                    val mods = StrArmFormulas.computeStatusModifiers(cur)
+                    val duelXp = (challenge.xp.toInt() * (1.0 + mods.intPerXpBonusPct / 100.0)).roundToInt()
+                    val duelGold = challenge.gold.toInt() + mods.intQuestGoldBonus
                     val updated = cur.copy(
                         xp = if (cur.penaltyMode) cur.xp else cur.xp + duelXp,
-                        gold = cur.gold + challenge.gold.toInt(),
+                        gold = cur.gold + duelGold,
                         guildHonor = cur.guildHonor + challenge.honor.toInt(),
                         strArm = if (cur.penaltyMode) cur.strArm.copy(heldXpBonus = cur.strArm.heldXpBonus + duelXp) else cur.strArm
                     )
@@ -900,8 +911,8 @@ class ErgaSeViewModel(
                     persistState(leveled, false)
                     _feedback.tryEmit(if (gained > 0) SystemFeedbackEvent.LevelUp else SystemFeedbackEvent.Check)
                     val lvlMsg = if (gained > 0) " Subiu +$gained nível(is)!" else ""
-                    val xpTag = if (cur.penaltyMode) "+${challenge.xp} XP (retido)" else "+${challenge.xp} XP"
-                    showToast("Duelo concluído! $xpTag, +${challenge.gold} Ouro!$lvlMsg")
+                    val xpTag = if (cur.penaltyMode) "+$duelXp XP (retido)" else "+$duelXp XP"
+                    showToast("Duelo concluído! $xpTag, +$duelGold Ouro!$lvlMsg")
                 }
                 .onFailure { err ->
                     showToast(err.localizedMessage ?: "Erro ao concluir duelo.")
