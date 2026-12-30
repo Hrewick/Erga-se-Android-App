@@ -1,0 +1,6 @@
+{
+  "name": "Erga-se",
+  "description": "Sistema de treino adaptativo dark mode inspirado em Solo Leveling com Boss semanal cooperativo na Guilda, Exército das Sombras e sincronização com o Google.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

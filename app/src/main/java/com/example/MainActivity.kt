@@ -1,0 +1,265 @@
+package com.example
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Scaffold
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.credentials.CredentialManager
+import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.auth.signOutGoogle
+import com.example.data.BrasiliaTime
+import com.example.data.ErgaSeRepository
+import com.example.data.MainTab
+import com.example.ui.components.ErgaSeBottomBar
+import com.example.ui.components.SystemBackground
+import com.example.ui.components.SystemToastOverlay
+import com.example.ui.components.TopSystemBar
+import com.example.ui.screens.AccountScreen
+import com.example.ui.screens.AuthScreen
+import com.example.ui.screens.DailyScreen
+import com.example.ui.screens.GuildScreen
+import com.example.ui.screens.PortalsCastleScreen
+import com.example.ui.screens.ShopScreen
+import com.example.ui.screens.StatusEquipScreen
+import com.example.ui.theme.ErgaSeTheme
+import com.example.viewmodel.ErgaSeViewModel
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.delay
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        )
+        setContent {
+            ErgaSeTheme {
+                AppNavigation()
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppNavigation() {
+    val auth = Firebase.auth
+    var currentUser by remember { mutableStateOf(auth.currentUser) }
+
+    DisposableEffect(Unit) {
+        val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+            currentUser = firebaseAuth.currentUser
+        }
+        auth.addAuthStateListener(listener)
+        onDispose { auth.removeAuthStateListener(listener) }
+    }
+
+    val user = currentUser
+    if (user == null) {
+        AuthScreen(onAuthSuccess = { currentUser = auth.currentUser })
+    } else {
+        key(user.uid) {
+            ErgaSeAuthenticatedShell(
+                currentUserId = user.uid,
+                userEmail = user.email ?: "",
+                displayName = user.displayName ?: "Caçador",
+                photoUrl = user.photoUrl?.toString() ?: "",
+                onSignedOut = { currentUser = null }
+            )
+        }
+    }
+}
+
+@Composable
+private fun ErgaSeAuthenticatedShell(
+    currentUserId: String,
+    userEmail: String,
+    displayName: String,
+    photoUrl: String,
+    onSignedOut: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val credentialManager = remember { CredentialManager.create(context) }
+
+    val viewModel: ErgaSeViewModel = viewModel(
+        key = currentUserId,
+        factory = viewModelFactory {
+            initializer {
+                val app = checkNotNull(this[APPLICATION_KEY])
+                val dbId = app.getString(R.string.firestore_database_id)
+                val db = FirebaseFirestore.getInstance(dbId)
+                ErgaSeViewModel(
+                    repository = ErgaSeRepository(db),
+                    currentUserId = currentUserId,
+                    initialDisplayName = displayName,
+                    initialPhotoUrl = photoUrl
+                )
+            }
+        }
+    )
+
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val syncState by viewModel.syncState.collectAsStateWithLifecycle()
+    val toast by viewModel.toast.collectAsStateWithLifecycle()
+    val nowMs by viewModel.nowMs.collectAsStateWithLifecycle()
+    val restSecondsLeft by viewModel.restSecondsLeft.collectAsStateWithLifecycle()
+    val restLabel by viewModel.restLabel.collectAsStateWithLifecycle()
+    val trialTimerLeft by viewModel.trialTimerLeft.collectAsStateWithLifecycle()
+    val raidRoom by viewModel.raidRoom.collectAsStateWithLifecycle()
+    val isAttackingBoss by viewModel.isAttackingBoss.collectAsStateWithLifecycle()
+    val hunters by viewModel.hunters.collectAsStateWithLifecycle()
+    val activeRaid by viewModel.activeRaid.collectAsStateWithLifecycle()
+    val raidContributions by viewModel.raidContributions.collectAsStateWithLifecycle()
+    val challenges by viewModel.challenges.collectAsStateWithLifecycle()
+
+    var activeTab by rememberSaveable { mutableStateOf(MainTab.DAILY) }
+    var showAccount by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(toast) {
+        if (toast != null) {
+            delay(3200L)
+            viewModel.clearToast()
+        }
+    }
+
+    ErgaSeTheme(penaltyMode = state.penaltyMode) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            if (showAccount) {
+                AccountScreen(
+                    state = state,
+                    userEmail = userEmail,
+                    syncState = syncState,
+                    onBack = { showAccount = false },
+                    onSaveName = viewModel::saveHunterName,
+                    onSelectAvatarPreset = viewModel::selectAvatarPreset,
+                    onUpdateEquipment = viewModel::updateEquipment,
+                    onSyncNow = viewModel::syncNow,
+                    onResetProgress = viewModel::resetProgress,
+                    onSignOut = {
+                        signOutGoogle(credentialManager, scope, onComplete = onSignedOut)
+                    },
+                    onShowToast = viewModel::showToast
+                )
+            } else {
+                SystemBackground {
+                    Scaffold(
+                        containerColor = Color.Transparent,
+                        topBar = {
+                            TopSystemBar(
+                                state = state,
+                                brasiliaClock = BrasiliaTime.getClockString(nowMs),
+                                onOpenAccount = { showAccount = true },
+                                onToggleMute = viewModel::toggleMuted
+                            )
+                        },
+                        bottomBar = {
+                            ErgaSeBottomBar(
+                                activeTab = activeTab,
+                                onSelectTab = { activeTab = it }
+                            )
+                        }
+                    ) { innerPadding ->
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(innerPadding)
+                        ) {
+                            when (activeTab) {
+                                MainTab.DAILY -> DailyScreen(
+                                    state = state,
+                                    nowMs = nowMs,
+                                    restSecondsLeft = restSecondsLeft,
+                                    restLabel = restLabel,
+                                    onToggleCheck = viewModel::toggleDailyCheck,
+                                    onRotateCycle = viewModel::rotateWorkoutCycle,
+                                    onStartRest = viewModel::startRestTimer,
+                                    onCancelRest = viewModel::cancelRestTimer,
+                                    onClaimDaily = viewModel::claimDailyMission,
+                                    onTriggerPenalty = viewModel::triggerPenaltyMode,
+                                    onCompletePenalty = viewModel::completePenaltyMode
+                                )
+                                MainTab.STATUS -> StatusEquipScreen(
+                                    state = state,
+                                    onAllocateStat = viewModel::allocateStat,
+                                    onAttemptPromotion = viewModel::attemptRankPromotion,
+                                    onToggleEquipItem = viewModel::toggleEquipItem,
+                                    onToggleShadow = viewModel::toggleEquipShadow
+                                )
+                                MainTab.PORTALS -> PortalsCastleScreen(
+                                    state = state,
+                                    nowMs = nowMs,
+                                    onEnterPortal = viewModel::enterPortal,
+                                    onTogglePortalCheck = viewModel::togglePortalCheck,
+                                    onCompletePortal = viewModel::completeActivePortal,
+                                    onAbandonPortal = viewModel::abandonPortal,
+                                    onConquerCastleFloor = viewModel::conquerCastleFloor
+                                )
+                                MainTab.GUILD -> GuildScreen(
+                                    state = state,
+                                    nowMs = nowMs,
+                                    currentUserId = currentUserId,
+                                    hunters = hunters,
+                                    raid = activeRaid,
+                                    contributions = raidContributions,
+                                    challenges = challenges,
+                                    raidRoom = raidRoom,
+                                    isAttackingBoss = isAttackingBoss,
+                                    trialTimerLeft = trialTimerLeft,
+                                    onChangeRaidRoom = viewModel::changeRaidRoom,
+                                    onSelectTrialOption = viewModel::selectBossTrialOption,
+                                    onStartTrialTimer = viewModel::startBossTrialTimer,
+                                    onCompleteTrial = viewModel::completeBossTrial,
+                                    onAttackBoss = viewModel::attackWeeklyBoss,
+                                    onClaimBossReward = viewModel::claimWeeklyBossReward,
+                                    onAddFriendByCode = viewModel::addFriendByCode,
+                                    onToggleFriend = viewModel::toggleFriend,
+                                    onSendChallenge = viewModel::sendChallenge,
+                                    onCompleteChallenge = viewModel::completeChallenge,
+                                    onShowToast = viewModel::showToast
+                                )
+                                MainTab.SHOP -> ShopScreen(
+                                    state = state,
+                                    onBuyItem = viewModel::buyItem,
+                                    onUseConsumable = viewModel::useConsumable
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            SystemToastOverlay(
+                message = toast,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+            )
+        }
+    }
+}

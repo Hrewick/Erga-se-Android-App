@@ -1,0 +1,16 @@
+<resources>
+    <string name="app_name">Erga-se</string>
+    <string name="auth_subtitle">O Sistema despertou. Conecte sua conta Google para sincronizar seu progresso e encontrar seus amigos na Guilda.</string>
+    <string name="auth_google_cta">Entrar com o Google</string>
+    <string name="nav_daily">Diária</string>
+    <string name="nav_status">Status</string>
+    <string name="nav_portals">Portais</string>
+    <string name="nav_guild">Guilda</string>
+    <string name="nav_shop">Loja</string>
+    <string name="cd_hunter_license">Abrir conta e licença do caçador</string>
+    <string name="cd_toggle_audio">Alternar som do sistema</string>
+    <string name="cd_back">Voltar</string>
+    <string name="cd_auth_hero">Portal dimensional brilhando na escuridão</string>
+    <string name="cd_boss_banner">Arena do Boss Semanal da Guilda</string>
+    <string name="cd_portal_banner">Fenda dimensional do portal</string>
+</resources>
