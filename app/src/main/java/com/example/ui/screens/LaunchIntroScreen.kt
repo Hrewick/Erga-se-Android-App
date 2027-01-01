@@ -91,6 +91,8 @@ private val LAUNCH_TIPS = listOf(
     "A Semana 4 é Deload real: recupere energia antes de iniciar o próximo ciclo."
 )
 
+private const val PROTAGONIST_QUOTE = "“Se a dor não me matar, ela apenas me tornará mais forte.”"
+
 @Composable
 fun LaunchIntroScreen(
     isDataReady: Boolean,
@@ -103,6 +105,7 @@ fun LaunchIntroScreen(
     var progress by remember { mutableFloatStateOf(0f) }
     var tipIndex by remember { mutableIntStateOf(0) }
     var statusText by remember { mutableStateOf("Despertando o Sistema...") }
+    val quoteText = PROTAGONIST_QUOTE
 
     // Rotate tips smoothly while loading
     LaunchedEffect(phase) {
@@ -168,6 +171,7 @@ fun LaunchIntroScreen(
                 progress = progress,
                 statusText = statusText,
                 tipText = LAUNCH_TIPS[tipIndex],
+                quoteText = quoteText,
                 onStartClick = onFinished
             )
         }
@@ -244,13 +248,6 @@ private fun LogoSplashContent() {
                         letterSpacing = 5.sp,
                         color = Color.White
                     )
-                    Text(
-                        text = "SISTEMA DE EVOLUÇÃO",
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = 11.sp,
-                        letterSpacing = 2.6.sp,
-                        color = sys.accent
-                    )
                 }
             }
         }
@@ -263,6 +260,7 @@ private fun KeyArtStage(
     progress: Float,
     statusText: String,
     tipText: String,
+    quoteText: String,
     onStartClick: () -> Unit
 ) {
     val sys = LocalSystemColors.current
@@ -353,48 +351,33 @@ private fun KeyArtStage(
             verticalArrangement = Arrangement.SpaceBetween,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Prominent Key Art Title Header
+            // Minimal Key Art Title: only ERGA-SE in spotlight + short protagonist quote
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.padding(top = 12.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(top = 18.dp, start = 8.dp, end = 8.dp)
             ) {
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = sys.backgroundBottom.copy(alpha = 0.72f),
-                    border = BorderStroke(1.dp, sys.accent.copy(alpha = 0.65f))
-                ) {
-                    Text(
-                        text = if (phase == LaunchPhase.TITLE) "SISTEMA PRONTO · STR–ARM" else "STR–ARM · SYSTEM ONLINE",
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 10.sp,
-                        letterSpacing = 2.sp,
-                        color = if (phase == LaunchPhase.TITLE) sys.gold else sys.accent,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-                    )
-                }
                 Text(
                     text = "ERGA-SE",
-                    style = MaterialTheme.typography.displayMedium.copy(
+                    style = MaterialTheme.typography.displayLarge.copy(
                         shadow = Shadow(
-                            color = sys.accent.copy(alpha = 0.85f),
+                            color = sys.accent.copy(alpha = 0.9f),
                             offset = Offset(0f, 0f),
-                            blurRadius = 28f
+                            blurRadius = 30f
                         )
                     ),
                     fontWeight = FontWeight.Black,
-                    letterSpacing = 6.sp,
+                    letterSpacing = 7.sp,
                     color = Color.White,
                     textAlign = TextAlign.Center
                 )
                 Text(
-                    text = "DESPERTE SEU PODER REAL",
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontSize = 11.sp,
-                    letterSpacing = 2.4.sp,
-                    color = sys.gold.copy(alpha = 0.95f),
-                    textAlign = TextAlign.Center
+                    text = quoteText,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = Color.White.copy(alpha = 0.86f),
+                    textAlign = TextAlign.Center,
+                    maxLines = 2
                 )
             }
 
@@ -458,14 +441,6 @@ private fun KeyArtStage(
                                 modifier = Modifier.size(20.dp)
                             )
                         }
-                        Text(
-                            text = "TOQUE PARA INICIAR SUA JORNADA",
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontSize = 10.sp,
-                            letterSpacing = 1.8.sp,
-                            color = sys.textPrimary.copy(alpha = 0.78f),
-                            textAlign = TextAlign.Center
-                        )
                     }
                 } else {
                     Column(

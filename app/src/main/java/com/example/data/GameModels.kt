@@ -49,6 +49,31 @@ enum class PenaltySeverity(val key: String, val label: String, val mult: Double)
     }
 }
 
+enum class EndurancePreference(val key: String, val label: String) {
+    CARRY("carry", "Carries / Lastro"),
+    ISOMETRIC("isometric", "Isometrias / Core"),
+    RUNNING("running", "Corrida"),
+    DUMBBELL_ENDURANCE("dumbbell_endurance", "Resistência c/ Carga"),
+    CALISTHENICS("calisthenics", "Calistenia");
+
+    companion object {
+        fun fromKey(raw: String?): EndurancePreference =
+            entries.firstOrNull { it.key == raw?.lowercase() } ?: CARRY
+    }
+}
+
+enum class LocomotionPreference(val key: String, val label: String) {
+    WALK("walk", "Caminhada"),
+    RUN("run", "Corrida"),
+    BIKE("bike", "Bike"),
+    CIRCUIT("circuit", "Circuito Leve");
+
+    companion object {
+        fun fromKey(raw: String?): LocomotionPreference =
+            entries.firstOrNull { it.key == raw?.lowercase() } ?: WALK
+    }
+}
+
 data class StrArmTrainingState(
     val schemaVersion: Int = 1,
     val bodyWeightKg: Double = 75.0,
@@ -59,6 +84,8 @@ data class StrArmTrainingState(
     val enduranceBonusMeters: Int = 0,
     val enduranceBonusSec: Int = 0,
     val penaltySeverity: PenaltySeverity = PenaltySeverity.MODERATE,
+    val endurancePref: EndurancePreference = EndurancePreference.CARRY,
+    val locomotionPref: LocomotionPreference = LocomotionPreference.WALK,
     val nextSessionRecovery: Boolean = false,
     val recoveryUntilMs: Long = 0L,
     val heldXpBonus: Int = 0,
@@ -81,6 +108,8 @@ data class StrArmTrainingState(
         "enduranceBonusMeters" to enduranceBonusMeters.coerceIn(0, 60).toLong(),
         "enduranceBonusSec" to enduranceBonusSec.coerceIn(0, 45).toLong(),
         "penaltySeverity" to penaltySeverity.key,
+        "endurancePref" to endurancePref.key,
+        "locomotionPref" to locomotionPref.key,
         "nextSessionRecovery" to nextSessionRecovery,
         "recoveryUntilMs" to recoveryUntilMs.coerceAtLeast(0L),
         "heldXpBonus" to heldXpBonus.coerceAtLeast(0).toLong(),
@@ -106,6 +135,8 @@ data class StrArmTrainingState(
                 enduranceBonusMeters = ((map["enduranceBonusMeters"] as? Number)?.toInt() ?: 0).coerceIn(0, 60),
                 enduranceBonusSec = ((map["enduranceBonusSec"] as? Number)?.toInt() ?: 0).coerceIn(0, 45),
                 penaltySeverity = PenaltySeverity.fromKey(map["penaltySeverity"] as? String),
+                endurancePref = EndurancePreference.fromKey(map["endurancePref"] as? String),
+                locomotionPref = LocomotionPreference.fromKey(map["locomotionPref"] as? String),
                 nextSessionRecovery = map["nextSessionRecovery"] as? Boolean ?: false,
                 recoveryUntilMs = ((map["recoveryUntilMs"] as? Number)?.toLong() ?: 0L).coerceAtLeast(0L),
                 heldXpBonus = ((map["heldXpBonus"] as? Number)?.toInt() ?: 0).coerceAtLeast(0),

@@ -78,8 +78,10 @@ import com.example.notifications.WorkoutReminderManager
 import com.example.ui.util.AvatarImageUtils
 import kotlinx.coroutines.launch
 import com.example.R
+import com.example.data.EndurancePreference
 import com.example.data.EquipmentConfig
 import com.example.data.GameCatalog
+import com.example.data.LocomotionPreference
 import com.example.data.PlayerGameState
 import com.example.data.UiSyncState
 import com.example.data.WorkoutEngine
@@ -101,7 +103,7 @@ fun AccountScreen(
     onUpdatePhoto: (String) -> Unit,
     onResetPhoto: () -> Unit,
     onSelectAvatarPreset: (String) -> Unit,
-    onUpdateEquipment: (EquipmentConfig, Int) -> Unit,
+    onUpdateEquipment: (EquipmentConfig, Int, EndurancePreference, LocomotionPreference) -> Unit,
     onSetMusicEnabled: (Boolean) -> Unit,
     onSetMusicVolume: (Float) -> Unit,
     onPersistMusicVolume: (Float) -> Unit,
@@ -125,6 +127,8 @@ fun AccountScreen(
     var nameInput by remember(state.name) { mutableStateOf(state.name) }
     var eq by remember(state.equipment) { mutableStateOf(state.equipment) }
     var dbKg by remember(state.dumbbellKg) { mutableFloatStateOf(state.dumbbellKg.toFloat()) }
+    var endPref by remember(state.strArm.endurancePref) { mutableStateOf(state.strArm.endurancePref) }
+    var locoPref by remember(state.strArm.locomotionPref) { mutableStateOf(state.strArm.locomotionPref) }
     var isProcessingPhoto by remember { mutableStateOf(false) }
     var showResetDialog by remember { mutableStateOf(false) }
 
@@ -520,14 +524,85 @@ fun AccountScreen(
                         EqToggleRow("Elásticos", eq.bands) { eq = eq.copy(bands = it) }
                         EqToggleRow("Treino de Pegada", eq.grip) { eq = eq.copy(grip = it) }
                         EqToggleRow("Corrida ao Ar Livre", eq.running) { eq = eq.copy(running = it) }
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            text = "Preferência de Resistência / Core (Diária, Boss e Penalidade)",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Bold,
+                            color = sys.accent
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(EndurancePreference.entries) { pref ->
+                                val selected = endPref == pref
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(if (selected) sys.accent.copy(alpha = 0.2f) else sys.backgroundBottom.copy(alpha = 0.7f))
+                                        .border(
+                                            width = if (selected) 1.5.dp else 1.dp,
+                                            color = if (selected) sys.accent else sys.border,
+                                            shape = RoundedCornerShape(10.dp)
+                                        )
+                                        .clickable { endPref = pref }
+                                        .heightIn(min = 48.dp)
+                                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                                        .testTag("pref_end_${pref.key}"),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = pref.label,
+                                        color = if (selected) Color.White else sys.textMuted,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontSize = 11.sp
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            text = "Preferência de Cardio / Locomoção (Zona de Penalidade)",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Bold,
+                            color = sys.purple
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(LocomotionPreference.entries) { pref ->
+                                val selected = locoPref == pref
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(if (selected) sys.purple.copy(alpha = 0.22f) else sys.backgroundBottom.copy(alpha = 0.7f))
+                                        .border(
+                                            width = if (selected) 1.5.dp else 1.dp,
+                                            color = if (selected) sys.purple else sys.border,
+                                            shape = RoundedCornerShape(10.dp)
+                                        )
+                                        .clickable { locoPref = pref }
+                                        .heightIn(min = 48.dp)
+                                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                                        .testTag("pref_loco_${pref.key}"),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = pref.label,
+                                        color = if (selected) Color.White else sys.textMuted,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontSize = 11.sp
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(12.dp))
                         Button(
-                            onClick = { onUpdateEquipment(eq, dbKg.toInt()) },
+                            onClick = { onUpdateEquipment(eq, dbKg.toInt(), endPref, locoPref) },
                             colors = ButtonDefaults.buttonColors(containerColor = sys.accent, contentColor = Color(0xFF04111F)),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(48.dp)
-                        ) { Text("Aplicar Equipamentos", fontWeight = FontWeight.Bold) }
+                                .testTag("apply_equipment_button")
+                        ) { Text("Aplicar Equipamentos e Preferências", fontWeight = FontWeight.Bold) }
                     }
                 }
 

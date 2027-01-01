@@ -186,13 +186,13 @@ fun DailyScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(12.dp)) {
-                            Text("1. Locomoção leve contínua", style = MaterialTheme.typography.titleMedium, color = Color.White)
-                            Text("${penaltyPlan.locomotionMinutes} min contínuos (sem corrida intensa)", style = MaterialTheme.typography.bodySmall, color = sys.textMuted)
+                            Text(penaltyPlan.locomotionTitle, style = MaterialTheme.typography.titleMedium, color = Color.White)
+                            Text(penaltyPlan.locomotionDetail, style = MaterialTheme.typography.bodySmall, color = sys.textMuted)
                             Spacer(Modifier.height(6.dp))
                             Text("2. Calistenia de resistência limpa", style = MaterialTheme.typography.titleMedium, color = Color.White)
                             Text(penaltyPlan.calisthenicsBlock, style = MaterialTheme.typography.bodySmall, color = sys.textMuted)
                             Spacer(Modifier.height(6.dp))
-                            Text("3. Isometria / Carry de tronco", style = MaterialTheme.typography.titleMedium, color = Color.White)
+                            Text(penaltyPlan.trunkTitle, style = MaterialTheme.typography.titleMedium, color = Color.White)
                             Text(penaltyPlan.trunkBlock, style = MaterialTheme.typography.bodySmall, color = sys.textMuted)
                         }
                     }

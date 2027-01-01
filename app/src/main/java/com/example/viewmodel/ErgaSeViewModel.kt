@@ -949,16 +949,25 @@ class ErgaSeViewModel(
         _feedback.tryEmit(SystemFeedbackEvent.Check)
     }
 
-    fun updateEquipment(config: EquipmentConfig, dumbbellKg: Int) {
+    fun updateEquipment(
+        config: EquipmentConfig,
+        dumbbellKg: Int,
+        endurancePref: com.example.data.EndurancePreference = _state.value.strArm.endurancePref,
+        locomotionPref: com.example.data.LocomotionPreference = _state.value.strArm.locomotionPref
+    ) {
         mutateAndSync {
             it.copy(
                 equipment = config,
                 hasDumbbells = config.dumbbells,
-                dumbbellKg = dumbbellKg.coerceIn(2, 120)
+                dumbbellKg = dumbbellKg.coerceIn(2, 120),
+                strArm = it.strArm.copy(
+                    endurancePref = endurancePref,
+                    locomotionPref = locomotionPref
+                )
             )
         }
         _feedback.tryEmit(SystemFeedbackEvent.Check)
-        showToast("Equipamentos atualizados!")
+        showToast("Equipamentos e preferências atualizados!")
     }
 
     fun toggleMuted() {

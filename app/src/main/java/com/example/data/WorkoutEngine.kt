@@ -250,6 +250,22 @@ object WorkoutEngine {
         val accLoadStr = if (isBwOnly) "Peso Corporal" else StrArmFormulas.formatKg(secRx.hypLoadKg)
         val endLoadStr = if (isBwOnly) "Peso Corporal" else StrArmFormulas.formatKg(mainRx.endLoadKg)
         val rirTxt = "RIR ${if (mainRx.rirTarget % 1.0 == 0.0) mainRx.rirTarget.toInt() else mainRx.rirTarget}"
+        val endRestSec = getExerciseRestSeconds(migrated, "cardio")
+        val endExercise = { id: String, cycleVariant: Int ->
+            buildPreferredEnduranceExercise(
+                id = id,
+                cycleVariant = cycleVariant,
+                pref = sa.endurancePref,
+                hasDumbbells = eq.dumbbells,
+                allowsShortCarries = proto.allowsShortCarries,
+                allowsSuitcaseCarry = proto.allowsSuitcaseCarry,
+                mainRx = mainRx,
+                endLoadStr = endLoadStr,
+                isBwOnly = isBwOnly,
+                carryProtocolNote = carryProtocolNote,
+                restSec = endRestSec
+            )
+        }
 
         val exercises = when (cycleIdx) {
             0 -> listOf(
@@ -282,14 +298,7 @@ object WorkoutEngine {
                     accLoadStr,
                     secRx.hypRestSec
                 ),
-                WorkoutExercise(
-                    "ex_core_a",
-                    if (proto.allowsShortCarries && eq.dumbbells) "Farmer / Suitcase Carry + Prancha RKC" else "Prancha Isométrica RKC (Tronco)",
-                    "${mainRx.endSets}×${if (proto.allowsShortCarries) "${mainRx.endDistanceMeters}m" else "${mainRx.endTimeSeconds}s"} @ $endLoadStr · RIR ≥ 2",
-                    "RESISTÊNCIA · Strongman ($carryProtocolNote)",
-                    endLoadStr,
-                    getExerciseRestSeconds(migrated, "cardio")
-                )
+                endExercise("ex_core_a", 0)
             )
             1 -> listOf(
                 WorkoutExercise(
@@ -322,14 +331,7 @@ object WorkoutEngine {
                     hypLoadStr,
                     mainRx.hypRestSec
                 ),
-                WorkoutExercise(
-                    "ex_cond_b",
-                    if (proto.allowsShortCarries) "Carry Pesado / Transporte Strongman" else "Locomoção Firme + Prancha RKC",
-                    "${mainRx.endSets}×${if (proto.allowsShortCarries) "${mainRx.endDistanceMeters}m" else "${mainRx.endTimeSeconds}s"} @ $endLoadStr · RIR ≥ 2",
-                    "RESISTÊNCIA · Strongman ($carryProtocolNote)",
-                    endLoadStr,
-                    getExerciseRestSeconds(migrated, "cardio")
-                )
+                endExercise("ex_cond_b", 1)
             )
             else -> listOf(
                 WorkoutExercise(
@@ -356,14 +358,7 @@ object WorkoutEngine {
                     accLoadStr,
                     secRx.hypRestSec
                 ),
-                WorkoutExercise(
-                    "ex_core_c",
-                    if (proto.allowsSuitcaseCarry) "Suitcase Carry (tronco travado)" else "Isometria de Tronco / Prancha RKC",
-                    "${mainRx.endSets}×${if (proto.allowsSuitcaseCarry) "${mainRx.endDistanceMeters}m" else "${mainRx.endTimeSeconds}s"} @ $endLoadStr · RIR ≥ 2",
-                    "RESISTÊNCIA · Strongman ($carryProtocolNote)",
-                    endLoadStr,
-                    getExerciseRestSeconds(migrated, "cardio")
-                )
+                endExercise("ex_core_c", 2)
             )
         }
 
@@ -377,6 +372,107 @@ object WorkoutEngine {
             focusLabel = "${getDominantFocusLabel(eff)}$lockNotice",
             exercises = exercises
         )
+    }
+
+    private fun buildPreferredEnduranceExercise(
+        id: String,
+        cycleVariant: Int,
+        pref: EndurancePreference,
+        hasDumbbells: Boolean,
+        allowsShortCarries: Boolean,
+        allowsSuitcaseCarry: Boolean,
+        mainRx: StrArmFormulas.EssencePrescription,
+        endLoadStr: String,
+        isBwOnly: Boolean,
+        carryProtocolNote: String,
+        restSec: Int
+    ): WorkoutExercise {
+        val sets = mainRx.endSets
+        val dist = mainRx.endDistanceMeters
+        val sec = mainRx.endTimeSeconds
+        val reps = (12 + (sec - 30) / 5).coerceIn(12, 22)
+        val useCarryLoad = if (isBwOnly) "Peso Corporal" else endLoadStr
+
+        return when (pref) {
+            EndurancePreference.CARRY -> {
+                val title = when {
+                    cycleVariant == 2 && allowsSuitcaseCarry && hasDumbbells -> "Suitcase Carry (tronco travado)"
+                    allowsShortCarries && hasDumbbells -> "Farmer Carry / Transporte Strongman"
+                    hasDumbbells -> "Farmer Walk Controlado (Halteres)"
+                    else -> "Carry c/ Mochila / Carga Adaptada"
+                }
+                WorkoutExercise(
+                    id = id,
+                    title = title,
+                    detail = "${sets}×${dist}m @ $useCarryLoad · RIR ≥ 2",
+                    focus = "RESISTÊNCIA · Strongman ($carryProtocolNote)",
+                    equipmentTag = useCarryLoad,
+                    restSec = restSec
+                )
+            }
+            EndurancePreference.ISOMETRIC -> {
+                val title = when (cycleVariant) {
+                    0 -> "Prancha Isométrica RKC (Tronco)"
+                    1 -> "Wall Sit + Dead Bug Isométrico"
+                    else -> "Hollow Estático / Prancha Lateral"
+                }
+                WorkoutExercise(
+                    id = id,
+                    title = title,
+                    detail = "${sets}×${sec}s tensão contínua · RIR ≥ 2",
+                    focus = "ESTABILIDADE · Isometria (+SEN no tempo)",
+                    equipmentTag = "Peso Corporal",
+                    restSec = restSec
+                )
+            }
+            EndurancePreference.RUNNING -> {
+                val runDist = (dist * 4).coerceIn(100, 500)
+                val title = when (cycleVariant) {
+                    0 -> "Corrida Firme / Passada Forte"
+                    1 -> "Tiros Controlados (Shuttle / Pista)"
+                    else -> "Locomoção Acelerada Contínua"
+                }
+                WorkoutExercise(
+                    id = id,
+                    title = title,
+                    detail = "${sets}×${runDist}m (RIR ≥ 2, +AGI distância)",
+                    focus = "CONDICIONAMENTO · Corrida (+AGI/-Desc)",
+                    equipmentTag = "Peso Corporal",
+                    restSec = restSec
+                )
+            }
+            EndurancePreference.DUMBBELL_ENDURANCE -> {
+                val title = when {
+                    !hasDumbbells -> "Agachamento Cadenciado c/ Mochila"
+                    cycleVariant == 0 -> "Thruster Leve / Desenvolvimento Contínuo"
+                    cycleVariant == 1 -> "Remada Contínua / RDL Cadenciado"
+                    else -> "Agachamento Goblet de Resistência"
+                }
+                WorkoutExercise(
+                    id = id,
+                    title = title,
+                    detail = "${sets}×${reps} reps @ $useCarryLoad · RIR ≥ 2",
+                    focus = "RESISTÊNCIA · Carga Moderada (Fórmula STR–ARM)",
+                    equipmentTag = useCarryLoad,
+                    restSec = restSec
+                )
+            }
+            EndurancePreference.CALISTHENICS -> {
+                val title = when (cycleVariant) {
+                    0 -> "Flexão Inclinada + Agachamento Cadenciado"
+                    1 -> "Afundo Alternado + Escalador Controlado"
+                    else -> "Circuito Calistênico Limpo (sem falha)"
+                }
+                WorkoutExercise(
+                    id = id,
+                    title = title,
+                    detail = "${sets}×${sec}s ritmo contínuo · RIR ≥ 2",
+                    focus = "RESISTÊNCIA · Calistenia Limpa (sem acrobacia)",
+                    equipmentTag = "Peso Corporal",
+                    restSec = restSec
+                )
+            }
+        }
     }
 
     fun calculateHunterBossDamage(state: PlayerGameState): Int {
@@ -427,11 +523,12 @@ object WorkoutEngine {
             tier.index <= 2 -> "Agachamento Búlgaro sem Pausa"
             else -> "Agachamento Búlgaro Pesado c/ Pausa"
         }
-        val condTitle = when {
-            state.equipment.running && seed % 2 == 0 -> "Tiros HIIT: 30s Forte / 25s Recuperação"
-            tier.index == 0 -> "Prancha RKC + Locomoção Firme"
-            tier.index <= 2 -> "Farmer Carry / Prancha RKC Contínua"
-            else -> "Suitcase Carry (tronco travado) + Isometria"
+        val condTitle = when (state.strArm.endurancePref) {
+            EndurancePreference.RUNNING -> if (seed % 2 == 0) "Tiros HIIT: 30s Forte / 25s Recuperação" else "Corrida Firme em Blocos"
+            EndurancePreference.CARRY -> if (tier.index >= 3) "Suitcase Carry (tronco travado) + Pegada" else "Farmer Carry Contínuo"
+            EndurancePreference.ISOMETRIC -> "Prancha RKC / Wall Sit Isométrico"
+            EndurancePreference.DUMBBELL_ENDURANCE -> if (useDb) "Goblet / Remada de Resistência (${dbKg}kg)" else "Circuito Cadenciado com Mochila"
+            EndurancePreference.CALISTHENICS -> "Circuito Limpo: Agachamento + Escalador"
         }
 
         return listOf(
@@ -459,11 +556,19 @@ object WorkoutEngine {
             ),
             BossTrialOption(
                 id = "trial_cond_$slot",
-                categoryLabel = "Core & Fôlego de Raid",
+                categoryLabel = "Resistência & Fôlego de Raid",
                 title = condTitle,
-                prescription = if (condTitle.contains("HIIT")) "${4 + tier.index * 2} tiros de 30s" else "$sets rounds × ${holdSec}s de tensão",
+                prescription = when {
+                    condTitle.contains("HIIT") -> "${4 + tier.index * 2} tiros de 30s"
+                    condTitle.contains("Carry") -> "$sets rounds × ${30 + tier.index * 10}m"
+                    else -> "$sets rounds × ${holdSec}s contínuos"
+                },
                 rigorRule = "Core contraído do início ao fim; só confirme se completar sem quebrar a postura.",
-                equipmentTag = if (state.equipment.running) "Corrida / Espaço" else "Peso Corporal",
+                equipmentTag = when (state.strArm.endurancePref) {
+                    EndurancePreference.RUNNING -> "Corrida / Espaço"
+                    EndurancePreference.DUMBBELL_ENDURANCE, EndurancePreference.CARRY -> if (useDb) "Halteres ${dbKg}kg" else "Carga Adaptada"
+                    else -> "Peso Corporal"
+                },
                 timerSeconds = if (condTitle.contains("HIIT")) 30 else holdSec
             )
         )

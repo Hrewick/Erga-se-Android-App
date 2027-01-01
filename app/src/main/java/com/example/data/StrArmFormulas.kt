@@ -76,7 +76,10 @@ object StrArmFormulas {
         val penaltyLoadKg: Double,
         val penaltyVolumeMult: Double,
         val locomotionMinutes: Int,
+        val locomotionTitle: String,
+        val locomotionDetail: String,
         val calisthenicsBlock: String,
+        val trunkTitle: String,
         val trunkBlock: String,
         val triggersNextSessionRecovery: Boolean
     )
@@ -373,21 +376,32 @@ object StrArmFormulas {
             PenaltySeverity.MODERATE -> 20
             PenaltySeverity.SEVERE -> 30
         }
+        val (locoTitle, locoDetail) = when (state.strArm.locomotionPref) {
+            LocomotionPreference.WALK -> "1. Caminhada firme contínua" to "$locoMin min em ritmo constante (zona aeróbia leve)"
+            LocomotionPreference.RUN -> "1. Corrida leve contínua" to "$locoMin min contínuos (ritmo conversacional, sem tiro)"
+            LocomotionPreference.BIKE -> "1. Bike / Ergômetro contínuo" to "$locoMin min com cadência firme e baixa carga"
+            LocomotionPreference.CIRCUIT -> "1. Circuito leve contínuo" to "$locoMin min alternando polichinelo controlado + mobilidade"
+        }
         val caliBlock = if (rankIdx == 5) {
             "One-arm push/row apoiado (tronco travado, sem rotação) · RIR ≥ 2, sem falha concêntrica (vol ×$penaltyVolMult)"
         } else {
             "Flexão + Agachamento limpos (RIR ≥ 2, sem falha concêntrica) · vol ×$penaltyVolMult" +
                 if (penaltyLoad > 0.0) " · Carga máx. ${formatKg(penaltyLoad)}" else ""
         }
-        val trunkSec = when (severity) {
+        val mods = computeStatusModifiers(state)
+        val trunkSec = (when (severity) {
             PenaltySeverity.LIGHT -> 30
             PenaltySeverity.MODERATE -> 35
             PenaltySeverity.SEVERE -> 45
-        }
-        val trunkBlock = if (rankIdx >= 2) {
-            "Prancha RKC ou Carry de tronco travado · 3×${trunkSec}s"
-        } else {
-            "Prancha RKC limpa (isometria de tronco) · 3×${trunkSec}s"
+        } + (mods.senIsoBonusSec / 2)).coerceIn(30, 75)
+        val carryDist = (25 + rankIdx * 5 + mods.agiDistBonusMeters).coerceIn(25, 65)
+        val loadTag = if (penaltyLoad > 0.0) " @ ${formatKg(penaltyLoad)}" else ""
+        val (trunkTitle, trunkBlock) = when (state.strArm.endurancePref) {
+            EndurancePreference.CARRY -> "3. Carry de tronco travado" to "Farmer / Suitcase Carry$loadTag · 3×${carryDist}m (RIR ≥ 2)"
+            EndurancePreference.ISOMETRIC -> "3. Isometria de tronco" to "Prancha RKC ou Dead Bug isométrico · 3×${trunkSec}s"
+            EndurancePreference.RUNNING -> "3. Deslocamento firme de fechamento" to "Corrida leve / Shuttle controlado · 3×${carryDist * 2}m (sem falha)"
+            EndurancePreference.DUMBBELL_ENDURANCE -> "3. Resistência metabólica com carga" to "Agachamento Goblet / Remada cadenciada$loadTag · 3×${trunkSec}s (RIR ≥ 2)"
+            EndurancePreference.CALISTHENICS -> "3. Resistência calistênica limpa" to "Agachamento + Hollow estático controlado · 3×${trunkSec}s (RIR ≥ 2)"
         }
 
         return PenaltyPlan(
@@ -396,7 +410,10 @@ object StrArmFormulas {
             penaltyLoadKg = penaltyLoad,
             penaltyVolumeMult = penaltyVolMult,
             locomotionMinutes = locoMin,
+            locomotionTitle = locoTitle,
+            locomotionDetail = locoDetail,
             calisthenicsBlock = caliBlock,
+            trunkTitle = trunkTitle,
             trunkBlock = trunkBlock,
             triggersNextSessionRecovery = severity == PenaltySeverity.SEVERE
         )
