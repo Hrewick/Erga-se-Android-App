@@ -91,7 +91,7 @@ private val LAUNCH_TIPS = listOf(
     "A Semana 4 é Deload real: recupere energia antes de iniciar o próximo ciclo."
 )
 
-private const val PROTAGONIST_QUOTE = "“Se a dor não me matar, ela apenas me tornará mais forte.”"
+private const val PROTAGONIST_QUOTE = "“Se a dor não me matar,\nela apenas me tornará mais forte.”"
 
 @Composable
 fun LaunchIntroScreen(

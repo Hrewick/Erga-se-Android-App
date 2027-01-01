@@ -13,34 +13,34 @@ object GameCatalog {
     val RANKS = listOf(
         RankDef("E", "Rank E", 1, 10, 3, "Séries retas 3–5×5–8. Conclua 3 Missões/Portais Rank E para despertar para o Rank D."),
         RankDef("D", "Rank D", 11, 20, 6, "Libera Top Set simples (RPE 7–8). Conclua 6 desafios para avançar ao Rank C."),
-        RankDef("C", "Rank C", 21, 30, 10, "Libera Rest-Pause (1×) e Carries curtos. Conclua 10 desafios para atingir o Rank B (Necromante)."),
+        RankDef("C", "Rank C", 21, 30, 10, "Libera Rest-Pause (1×) e Carries curtos. Conclua 10 desafios para atingir o Rank B (Prova de Classe no Nv.40)."),
         RankDef("B", "Rank B", 31, 40, 15, "Libera Clusters curtos e Suitcase Carry. Conclua 15 desafios para evoluir ao Rank A."),
         RankDef("A", "Rank A", 41, 50, 20, "Libera Clusters 4–5×[5×1] e Top Set + Back-off. Conclua 20 desafios para ascender ao Rank S."),
         RankDef("S", "Rank S", 51, 120, 999, "Ápice STR–ARM: Clusters pesados, Wave Loading, Isometrias de pico e One-Arm estável.")
     )
 
     val CATALOG_ITEMS = listOf(
-        CatalogItem("potion", "consumable", null, "Poção de Recuperação", 90, emptyMap(), "Protege automaticamente contra 1 falha na Zona de Penalidade."),
-        CatalogItem("purified_water", "consumable", null, "Elixir Purificador", 140, emptyMap(), "Purifica o corpo e concede +35 XP imediato + 15 de Ouro."),
-        CatalogItem("mana_stone", "consumable", null, "Pedra de Mana", 180, emptyMap(), "Concede +50 XP imediato e +1 Ponto de Atributo livre."),
-        CatalogItem("crystal_shard", "consumable", null, "Fragmento de Cristal", 260, emptyMap(), "Amplifica atributos base: +1 FOR e +1 AGI permanentes."),
-        CatalogItem("kasaka", "equipment", EquipSlot.WEAPON, "Presa de Kasaka", 180, mapOf(StatKey.FOR to 3, StatKey.AGI to 2), "+3 FOR, +2 AGI (Veneno Paralisante)."),
-        CatalogItem("knight_killer", "equipment", EquipSlot.WEAPON, "Assassino de Cavaleiros", 420, mapOf(StatKey.FOR to 6, StatKey.SEN to 4), "+6 FOR, +4 SEN (Perfura Armaduras)."),
-        CatalogItem("kamish", "equipment", EquipSlot.WEAPON, "Ira de Kamish", 1100, mapOf(StatKey.FOR to 14, StatKey.AGI to 8), "+14 FOR, +8 AGI (Relíquia Dracônica)."),
-        CatalogItem("igris_armor", "equipment", EquipSlot.ARMOR, "Armadura Carmesim", 360, mapOf(StatKey.VIT to 6, StatKey.FOR to 2), "+6 VIT, +2 FOR."),
-        CatalogItem("monarch_armor", "equipment", EquipSlot.ARMOR, "Armadura do Monarca", 950, mapOf(StatKey.VIT to 12, StatKey.INT to 6), "+12 VIT, +6 INT."),
-        CatalogItem("demon_ring", "equipment", EquipSlot.ACCESSORY, "Anel do Lorde Demônio", 500, mapOf(StatKey.INT to 6, StatKey.SEN to 5), "+6 INT (+Ouro na Diária), +5 SEN."),
-        CatalogItem("title_wolf", "title", EquipSlot.TITLE, "O Lobo Solitário", 150, mapOf(StatKey.AGI to 3, StatKey.SEN to 2), "+3 AGI, +2 SEN."),
-        CatalogItem("title_slayer", "title", EquipSlot.TITLE, "Caçador de Cavaleiros", 480, mapOf(StatKey.FOR to 6, StatKey.VIT to 4), "+6 FOR, +4 VIT."),
-        CatalogItem("title_castle_conqueror", "title", EquipSlot.TITLE, "Conquistador do Castelo", 760, mapOf(StatKey.FOR to 7, StatKey.INT to 6, StatKey.SEN to 4), "+7 FOR, +6 INT, +4 SEN."),
-        CatalogItem("title_adversity", "title", EquipSlot.TITLE, "Superou a Adversidade", 980, mapOf(StatKey.VIT to 9, StatKey.AGI to 7, StatKey.FOR to 6), "+9 VIT, +7 AGI, +6 FOR."),
-        CatalogItem("title_monarch", "title", EquipSlot.TITLE, "Monarca das Sombras", 1200, mapOf(StatKey.FOR to 10, StatKey.AGI to 8, StatKey.VIT to 8, StatKey.INT to 8), "+10 FOR, +8 AGI, +8 VIT, +8 INT (Bônus Supremo).")
+        CatalogItem("potion", "consumable", null, "Poção de Recuperação", 90, emptyMap(), "Protege automaticamente contra 1 falha na Zona de Penalidade.", ItemRarity.COMMON),
+        CatalogItem("purified_water", "consumable", null, "Elixir Purificador", 140, emptyMap(), "Purifica o corpo e concede +35 XP imediato + 15 de Ouro.", ItemRarity.COMMON),
+        CatalogItem("mana_stone", "consumable", null, "Pedra de Mana", 180, emptyMap(), "Concede +50 XP, +1 Ponto livre e restaura +40 Mana (quando desbloqueada).", ItemRarity.RARE),
+        CatalogItem("crystal_shard", "consumable", null, "Fragmento de Cristal", 260, emptyMap(), "Amplifica atributos base: +1 FOR e +1 AGI permanentes.", ItemRarity.EPIC),
+        CatalogItem("portal_accelerator", "consumable", null, "Acelerador de Fenda", 180, emptyMap(), "Reduz 30 min da espera de 1h entre portais. Limite equilibrado: 3 usos/dia.", ItemRarity.RARE),
+        CatalogItem("rift_key", "consumable", null, "Chave Dimensional Instantânea", 420, emptyMap(), "Remove totalmente a espera de 1h e reabre o próximo portal na hora. Limite: 2 usos/dia.", ItemRarity.EPIC),
+        CatalogItem("kasaka", "equipment", EquipSlot.WEAPON, "Presa de Kasaka", 180, mapOf(StatKey.FOR to 3, StatKey.AGI to 2), "+3 FOR, +2 AGI (Veneno Paralisante).", ItemRarity.COMMON),
+        CatalogItem("knight_killer", "equipment", EquipSlot.WEAPON, "Assassino de Cavaleiros", 420, mapOf(StatKey.FOR to 6, StatKey.SEN to 4), "+6 FOR, +4 SEN (Perfura Armaduras).", ItemRarity.RARE),
+        CatalogItem("kamish", "equipment", EquipSlot.WEAPON, "Ira de Kamish", 1100, mapOf(StatKey.FOR to 14, StatKey.AGI to 8), "+14 FOR, +8 AGI (Relíquia Dracônica).", ItemRarity.LEGENDARY),
+        CatalogItem("igris_armor", "equipment", EquipSlot.ARMOR, "Armadura Carmesim", 360, mapOf(StatKey.VIT to 6, StatKey.FOR to 2), "+6 VIT, +2 FOR.", ItemRarity.RARE),
+        CatalogItem("monarch_armor", "equipment", EquipSlot.ARMOR, "Armadura do Monarca", 950, mapOf(StatKey.VIT to 12, StatKey.INT to 6), "+12 VIT, +6 INT.", ItemRarity.LEGENDARY),
+        CatalogItem("demon_ring", "equipment", EquipSlot.ACCESSORY, "Anel do Lorde Demônio", 500, mapOf(StatKey.INT to 6, StatKey.SEN to 5), "+6 INT (+Ouro), +5 SEN.", ItemRarity.EPIC),
+        CatalogItem("title_wolf_slayer", "title", EquipSlot.TITLE, "Assassino de Lobos", 180, mapOf(StatKey.AGI to 3, StatKey.SEN to 2), "+3 AGI, +2 SEN · +8% dano Boss · +4% drop em Portais.", ItemRarity.RARE),
+        CatalogItem("title_adversity", "title", EquipSlot.TITLE, "Aquele que Superou a Adversidade", 620, mapOf(StatKey.VIT to 6, StatKey.FOR to 4), "+6 VIT, +4 FOR · -10% fadiga · +8% XP · -15% vol. Penalidade.", ItemRarity.EPIC),
+        CatalogItem("title_demon_hunter", "title", EquipSlot.TITLE, "Caçador de Demônios", 1150, mapOf(StatKey.FOR to 8, StatKey.INT to 6, StatKey.SEN to 4), "+8 FOR, +6 INT, +4 SEN · +15% dano Boss · +12% Ouro · +8% drop.", ItemRarity.LEGENDARY)
     )
 
     val BOSS_DROPS = listOf(
-        CatalogItem("drop_golem", "equipment", EquipSlot.ARMOR, "Couraça de Pedra do Golem", 0, mapOf(StatKey.VIT to 4, StatKey.FOR to 2), "Drop de Chefe: +4 VIT, +2 FOR."),
-        CatalogItem("drop_igris_blade", "equipment", EquipSlot.WEAPON, "Espada Longa de Igris", 0, mapOf(StatKey.FOR to 8, StatKey.AGI to 5), "Drop de Chefe: +8 FOR, +5 AGI."),
-        CatalogItem("drop_orc_axe", "equipment", EquipSlot.WEAPON, "Machado de Kargalgan", 0, mapOf(StatKey.FOR to 11, StatKey.VIT to 5), "Drop de Chefe: +11 FOR, +5 VIT.")
+        CatalogItem("drop_golem", "equipment", EquipSlot.ARMOR, "Couraça de Pedra do Golem", 0, mapOf(StatKey.VIT to 4, StatKey.FOR to 2), "Drop de Chefe: +4 VIT, +2 FOR.", ItemRarity.COMMON),
+        CatalogItem("drop_igris_blade", "equipment", EquipSlot.WEAPON, "Espada Longa de Igris", 0, mapOf(StatKey.FOR to 8, StatKey.AGI to 5), "Drop de Chefe: +8 FOR, +5 AGI.", ItemRarity.RARE),
+        CatalogItem("drop_orc_axe", "equipment", EquipSlot.WEAPON, "Machado de Kargalgan", 0, mapOf(StatKey.FOR to 11, StatKey.VIT to 5), "Drop de Chefe: +11 FOR, +5 VIT.", ItemRarity.EPIC)
     )
 
     val ALL_GEAR: List<CatalogItem> = CATALOG_ITEMS + BOSS_DROPS

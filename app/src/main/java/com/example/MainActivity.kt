@@ -379,14 +379,29 @@ private fun ErgaSeAuthenticatedShell(
                                     onCancelRest = viewModel::cancelRestTimer,
                                     onClaimDaily = viewModel::claimDailyMission,
                                     onTriggerPenalty = { viewModel.triggerPenaltyMode() },
-                                    onCompletePenalty = viewModel::completePenaltyMode
+                                    onTogglePenaltyCheck = viewModel::togglePenaltyCheck,
+                                    onCompletePenalty = viewModel::completePenaltyMode,
+                                    onActivateShadowAid = viewModel::activateShadowAid
                                 )
                                 MainTab.STATUS -> StatusEquipScreen(
                                     state = state,
+                                    nowMs = nowMs,
                                     onAllocateStat = viewModel::allocateStat,
+                                    onAllocateMana = viewModel::allocateManaStat,
                                     onAttemptPromotion = viewModel::attemptRankPromotion,
                                     onToggleEquipItem = viewModel::toggleEquipItem,
-                                    onToggleShadow = viewModel::toggleEquipShadow
+                                    onSellItem = viewModel::sellItem,
+                                    onToggleShadow = viewModel::toggleEquipShadow,
+                                    onSelectCompanionShadow = viewModel::selectCompanionShadow,
+                                    onActivateShadowAid = viewModel::activateShadowAid,
+                                    onToggleEquipRune = viewModel::toggleEquipRune,
+                                    onSellRune = viewModel::sellRune,
+                                    onStartClassTrial = viewModel::startClassTrial,
+                                    onStartHiddenClassTrial = viewModel::startHiddenClassTrial,
+                                    onCompleteTrialRound = viewModel::completeClassTrialRound,
+                                    onFailClassTrial = { viewModel.failClassTrial() },
+                                    onEquipNormalClass = viewModel::equipNormalClass,
+                                    onEquipHiddenClass = viewModel::equipHiddenClass
                                 )
                                 MainTab.PORTALS -> PortalsCastleScreen(
                                     state = state,
@@ -395,7 +410,9 @@ private fun ErgaSeAuthenticatedShell(
                                     onTogglePortalCheck = viewModel::togglePortalCheck,
                                     onCompletePortal = viewModel::completeActivePortal,
                                     onAbandonPortal = viewModel::abandonPortal,
-                                    onConquerCastleFloor = viewModel::conquerCastleFloor
+                                    onConquerCastleFloor = viewModel::conquerCastleFloor,
+                                    onUseConsumable = viewModel::useConsumable,
+                                    onActivateShadowAid = viewModel::activateShadowAid
                                 )
                                 MainTab.GUILD -> GuildScreen(
                                     state = state,
@@ -422,8 +439,12 @@ private fun ErgaSeAuthenticatedShell(
                                 )
                                 MainTab.SHOP -> ShopScreen(
                                     state = state,
+                                    nowMs = nowMs,
                                     onBuyItem = viewModel::buyItem,
-                                    onUseConsumable = viewModel::useConsumable
+                                    onUseConsumable = viewModel::useConsumable,
+                                    onSellConsumable = viewModel::sellConsumable,
+                                    onBuyRune = viewModel::buyRune,
+                                    onSellRune = viewModel::sellRune
                                 )
                             }
                         }

@@ -312,6 +312,7 @@ object StrArmFormulas {
      */
     fun computeStatusModifiers(state: PlayerGameState): StatusModifiers {
         val eff = WorkoutEngine.getEffectiveStats(state)
+        val build = ClassRuneSystem.computeActiveBuildBonuses(state)
         val strPts = max(0, eff.forStat - 10)
         val vitPts = max(0, eff.vit - 10)
         val agiPts = max(0, eff.agi - 10)
@@ -320,17 +321,17 @@ object StrArmFormulas {
         val intPerPts = intPts + senPts
 
         val strCeilingBonusPct = (strPts * 0.5).coerceAtMost(15.0)
-        val strLoadBonusPct = (strPts * 0.4).coerceAtMost(10.0)
-        val agiRestReductionSec = agiPts.coerceAtMost(25)
-        val agiDistBonusMeters = (agiPts / 2).coerceAtMost(15)
+        val strLoadBonusPct = (strPts * 0.4 + build.loadPct).coerceAtMost(28.0)
+        val agiRestReductionSec = (agiPts + build.restCutSec).coerceAtMost(50)
+        val agiDistBonusMeters = ((agiPts / 2) + build.carryDistBonusM).coerceAtMost(35)
         val agiStabilityScore = (50 + agiPts * 2).coerceIn(50, 100)
-        val vitFatigueReductionPct = (vitPts * 1.0).coerceAtMost(20.0)
+        val vitFatigueReductionPct = (vitPts * 1.0 + build.fatigueCutPct).coerceAtMost(45.0)
         val vitVolToleranceBonus = (vitPts * 0.005).coerceAtMost(0.10)
         val vitEndLoadBonusPct = (vitPts * 0.5).coerceAtMost(10.0)
-        val senIsoBonusSec = (senPts * 2).coerceAtMost(30)
+        val senIsoBonusSec = (senPts * 2 + build.isoBonusSec).coerceAtMost(55)
         val intDailyGoldBonus = intPts * 3
         val intQuestGoldBonus = intPts * 2
-        val intPerXpBonusPct = (intPerPts * 1.0).coerceAtMost(25.0)
+        val intPerXpBonusPct = (intPerPts * 1.0 + build.xpPct).coerceAtMost(60.0)
         // Higher INT/SEN anticipates deload warning slightly earlier (lower fatigue threshold).
         val deloadThreshold = (75.0 - intPerPts * 0.5).coerceIn(55.0, 75.0)
         val effectiveFatigue = state.strArm.fatigueAccum * (1.0 - vitFatigueReductionPct / 100.0)
@@ -369,25 +370,40 @@ object StrArmFormulas {
         val rawPenaltyLoad = anchor * 0.60 * clamp(1.0 / (0.95 + 0.03 * rankIdx), 0.78, 1.05)
         val clampedLoad = rawPenaltyLoad.coerceIn(anchor * 0.55, anchor * 0.65)
         val penaltyLoad = if (isBwOnly) 0.0 else roundToStep(clampedLoad, step)
-        val penaltyVolMult = round(((0.70 + 0.10 * rankIdx) * severity.mult) * 100.0) / 100.0
+        val build = ClassRuneSystem.computeActiveBuildBonuses(state)
+        val enabled = ExerciseToggle.sanitize(state.strArm.enabledExercises)
+        val shieldFactor = (1.0 - build.penaltyShieldPct / 100.0).coerceIn(0.5, 1.0)
+        val penaltyVolMult = round(((0.70 + 0.10 * rankIdx) * severity.mult * shieldFactor) * 100.0) / 100.0
 
         val locoMin = when (severity) {
             PenaltySeverity.LIGHT -> 15
             PenaltySeverity.MODERATE -> 20
             PenaltySeverity.SEVERE -> 30
         }
-        val (locoTitle, locoDetail) = when (state.strArm.locomotionPref) {
+        val effectiveLocoPref = if (state.strArm.locomotionPref == LocomotionPreference.RUN && "run" !in enabled) {
+            LocomotionPreference.CIRCUIT
+        } else state.strArm.locomotionPref
+
+        val (locoTitle, locoDetail) = when (effectiveLocoPref) {
             LocomotionPreference.WALK -> "1. Caminhada firme contínua" to "$locoMin min em ritmo constante (zona aeróbia leve)"
             LocomotionPreference.RUN -> "1. Corrida leve contínua" to "$locoMin min contínuos (ritmo conversacional, sem tiro)"
             LocomotionPreference.BIKE -> "1. Bike / Ergômetro contínuo" to "$locoMin min com cadência firme e baixa carga"
-            LocomotionPreference.CIRCUIT -> "1. Circuito leve contínuo" to "$locoMin min alternando polichinelo controlado + mobilidade"
+            LocomotionPreference.CIRCUIT -> "1. Circuito Leve especificado" to "$CONCRETE_CIRCUIT_SPEC (repita até fechar $locoMin min)"
         }
-        val caliBlock = if (rankIdx == 5) {
-            "One-arm push/row apoiado (tronco travado, sem rotação) · RIR ≥ 2, sem falha concêntrica (vol ×$penaltyVolMult)"
-        } else {
-            "Flexão + Agachamento limpos (RIR ≥ 2, sem falha concêntrica) · vol ×$penaltyVolMult" +
-                if (penaltyLoad > 0.0) " · Carga máx. ${formatKg(penaltyLoad)}" else ""
+        val hasPush = "pushup" in enabled
+        val hasSquat = "squat" in enabled
+        val hasRow = "row" in enabled || "pullup" in enabled
+        val caliLabel = when {
+            rankIdx == 5 && hasPush && hasRow -> "One-arm push/row apoiado (tronco travado, sem rotação)"
+            hasPush && hasSquat -> "Flexão + Agachamento limpos"
+            hasPush -> "Flexão estrita + Desenvolvimento leve"
+            hasSquat -> "Agachamento + Afundo controlados"
+            hasRow -> "Remada + Barra/Puxada controlada"
+            else -> "Circuito leve: $CONCRETE_CIRCUIT_SPEC"
         }
+        val caliBlock = "$caliLabel (RIR ≥ 2, sem falha) · vol ×$penaltyVolMult" +
+            if (penaltyLoad > 0.0) " · Carga máx. ${formatKg(penaltyLoad)}" else ""
+
         val mods = computeStatusModifiers(state)
         val trunkSec = (when (severity) {
             PenaltySeverity.LIGHT -> 30
@@ -396,12 +412,20 @@ object StrArmFormulas {
         } + (mods.senIsoBonusSec / 2)).coerceIn(30, 75)
         val carryDist = (25 + rankIdx * 5 + mods.agiDistBonusMeters).coerceIn(25, 65)
         val loadTag = if (penaltyLoad > 0.0) " @ ${formatKg(penaltyLoad)}" else ""
-        val (trunkTitle, trunkBlock) = when (state.strArm.endurancePref) {
+
+        val effectiveEndPref = when {
+            state.strArm.endurancePref == EndurancePreference.RUNNING && "run" !in enabled -> EndurancePreference.CALISTHENICS
+            state.strArm.endurancePref == EndurancePreference.ISOMETRIC && "plank" !in enabled -> EndurancePreference.CARRY
+            else -> state.strArm.endurancePref
+        }
+        val (trunkTitle, trunkBlock) = when (effectiveEndPref) {
             EndurancePreference.CARRY -> "3. Carry de tronco travado" to "Farmer / Suitcase Carry$loadTag · 3×${carryDist}m (RIR ≥ 2)"
             EndurancePreference.ISOMETRIC -> "3. Isometria de tronco" to "Prancha RKC ou Dead Bug isométrico · 3×${trunkSec}s"
             EndurancePreference.RUNNING -> "3. Deslocamento firme de fechamento" to "Corrida leve / Shuttle controlado · 3×${carryDist * 2}m (sem falha)"
             EndurancePreference.DUMBBELL_ENDURANCE -> "3. Resistência metabólica com carga" to "Agachamento Goblet / Remada cadenciada$loadTag · 3×${trunkSec}s (RIR ≥ 2)"
-            EndurancePreference.CALISTHENICS -> "3. Resistência calistênica limpa" to "Agachamento + Hollow estático controlado · 3×${trunkSec}s (RIR ≥ 2)"
+            EndurancePreference.CALISTHENICS -> "3. Resistência calistênica limpa" to
+                if ("jumping_jack" in enabled && "squat" in enabled) "3× (12 polichinelos + 10 agachamentos livres, 45s descanso)"
+                else "Afundo alternado + postura controlada · 3×${trunkSec}s (RIR ≥ 2)"
         }
 
         return PenaltyPlan(
@@ -421,7 +445,7 @@ object StrArmFormulas {
 
     /**
      * Non-destructive migration executed on load: fills only missing STR–ARM fields
-     * without erasing saved 5RMs/loads, XP, level, rank, or allocated status points.
+     * and migrates legacy Title IDs to the exact 3 Titles without losing player progress.
      */
     fun migrateState(save: PlayerGameState): PlayerGameState {
         val dbFallback = max(10.0, save.dumbbellKg.toDouble())
@@ -434,8 +458,12 @@ object StrArmFormulas {
             put("accessory", (existingAnchors["accessory"] ?: if (save.equipment.dumbbells) (dbFallback * 0.5).coerceAtLeast(5.0) else DEFAULT_ANCHOR_ACCESSORY_KG).coerceAtLeast(4.0))
             existingAnchors.forEach { (k, v) -> if (k !in this && v > 0.0) put(k, v) }
         }
+        val migratedInventory = save.inventory.mapNotNull { id ->
+            ClassRuneSystem.migrateLegacyTitleId(id)
+        }.distinct()
+        val migratedTitle = ClassRuneSystem.migrateLegacyTitleId(save.equipped.title)
         val migrated = save.strArm.copy(
-            schemaVersion = 1,
+            schemaVersion = 2,
             bodyWeightKg = if (save.strArm.bodyWeightKg in 35.0..220.0) save.strArm.bodyWeightKg else DEFAULT_BODY_WEIGHT_KG,
             mesoWeek = save.strArm.mesoWeek.coerceIn(1, 4),
             sessionsInWeek = save.strArm.sessionsInWeek.coerceIn(0, 6),
@@ -445,9 +473,16 @@ object StrArmFormulas {
             enduranceBonusSec = save.strArm.enduranceBonusSec.coerceIn(0, 45),
             heldXpBonus = save.strArm.heldXpBonus.coerceAtLeast(0),
             heldPoints = save.strArm.heldPoints.coerceAtLeast(0),
-            anchorLoads = mergedAnchors
+            anchorLoads = mergedAnchors,
+            enabledExercises = ExerciseToggle.sanitize(save.strArm.enabledExercises),
+            penaltyChecks = List(3) { save.strArm.penaltyChecks.getOrElse(it) { false } },
+            equippedRunes = save.strArm.equippedRunes.distinct().take(ClassRuneSystem.MAX_EQUIPPED_RUNES)
         )
-        return save.copy(strArm = migrated)
+        return save.copy(
+            inventory = migratedInventory,
+            equipped = save.equipped.copy(title = migratedTitle),
+            strArm = migrated
+        )
     }
 
     /**

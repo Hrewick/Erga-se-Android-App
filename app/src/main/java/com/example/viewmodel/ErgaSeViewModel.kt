@@ -5,13 +5,17 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.ActivePortalSession
 import com.example.data.BrasiliaTime
 import com.example.data.ChallengeDoc
+import com.example.data.ClassRuneSystem
 import com.example.data.ConsumableId
 import com.example.data.DailyBossTracker
 import com.example.data.EquipSlot
 import com.example.data.EquipmentConfig
 import com.example.data.ErgaSeRepository
+import com.example.data.ExerciseToggle
 import com.example.data.GameCatalog
 import com.example.data.HunterCard
+import com.example.data.LootDropResult
+import com.example.data.LootSource
 import com.example.data.PenaltySeverity
 import com.example.data.PlayerGameState
 import com.example.data.PortalTemplate
@@ -207,6 +211,13 @@ class ErgaSeViewModel(
                         }
                     }
                 }
+
+                // Auto-fail continuous Class Change Mission if deadline expires
+                val activeClassTrial = _state.value.strArm.activeClassTrial
+                if (activeClassTrial != null && now > activeClassTrial.deadlineMs) {
+                    val mins = if (activeClassTrial.trialKind == "normal") 20 else 30
+                    failClassTrial("Tempo limite de $mins minutos esgotado na Missão de Classe!")
+                }
             }
         }
     }
@@ -354,28 +365,49 @@ class ErgaSeViewModel(
         val today = BrasiliaTime.getDateString()
         val tracker = if (cur.dailyBossTracker.dateBr == today) cur.dailyBossTracker else DailyBossTracker(dateBr = today)
         val mods = StrArmFormulas.computeStatusModifiers(cur)
+        val build = ClassRuneSystem.computeActiveBuildBonuses(cur)
+        val now = System.currentTimeMillis()
+        val aidActive = cur.strArm.shadowAidActive
+        val companion = if (aidActive) {
+            cur.shadows.firstOrNull { it.equipped && it.id == cur.strArm.activeCompanionShadowId }
+                ?: cur.shadows.firstOrNull { it.equipped }
+        } else null
+        val aidBonusPct = ClassRuneSystem.getShadowAidBonusPct(companion)
         val baseXp = 250
-        val totalXp = (baseXp * (1.0 + mods.intPerXpBonusPct / 100.0)).roundToInt()
-        val bonusGold = mods.intDailyGoldBonus
+        val totalXp = (baseXp * (1.0 + (mods.intPerXpBonusPct + aidBonusPct) / 100.0)).roundToInt()
+        val rawGold = 120 + mods.intDailyGoldBonus
+        val totalGold = (rawGold * (1.0 + build.goldPct / 100.0)).roundToInt()
+        val shadowXp = (55 * (1.0 + build.shadowXpPct / 100.0)).roundToInt()
         val progressed = StrArmFormulas.advanceMesocycleOnWorkoutComplete(cur, completedClean = true)
+        val nextMana = if (ClassRuneSystem.isManaUnlocked(progressed)) {
+            val maxMana = ClassRuneSystem.getMaxMana(progressed)
+            val curMana = ClassRuneSystem.getEffectiveCurrentMana(progressed, now)
+            (curMana + ((maxMana - curMana) * 0.5).roundToInt()).coerceIn(0, maxMana)
+        } else progressed.strArm.manaCurrent
         val updated = progressed.copy(
             dailyCompleted = true,
             dailyChecks = listOf(true, true, true, true),
             xp = progressed.xp + totalXp,
-            gold = progressed.gold + 120 + bonusGold,
+            gold = progressed.gold + totalGold,
             streak = progressed.streak + 1,
             promoProgress = progressed.promoProgress + 1,
-            shadows = addXpToEquippedShadows(progressed.shadows, 45),
-            dailyBossTracker = tracker.copy(bonusAttacksEarned = (tracker.bonusAttacksEarned + 1).coerceAtMost(2))
+            shadows = addXpToEquippedShadows(progressed.shadows, shadowXp, if (aidActive) companion?.id else null),
+            dailyBossTracker = tracker.copy(bonusAttacksEarned = (tracker.bonusAttacksEarned + 1).coerceAtMost(2)),
+            strArm = progressed.strArm.copy(
+                shadowAidActive = false,
+                manaCurrent = nextMana,
+                manaLastRegenMs = if (ClassRuneSystem.isManaUnlocked(progressed)) now else progressed.strArm.manaLastRegenMs
+            )
         )
         val (leveled, gained) = WorkoutEngine.applyLevelUp(updated)
         _state.value = leveled
         persistState(leveled, false)
         _feedback.tryEmit(if (gained > 0) SystemFeedbackEvent.LevelUp else SystemFeedbackEvent.Check)
         val weekTag = "S${leveled.strArm.mesoWeek}"
+        val shMsg = if (companion != null && aidActive) " (Sombra ajudou +${aidBonusPct.roundToInt()}% XP)" else ""
         showToast(
-            if (gained > 0) "Missão concluída! +$gained Nível(is), +$totalXp XP ($weekTag) e +1 ataque Boss!"
-            else "Missão concluída! +$totalXp XP, +${120 + bonusGold} Ouro ($weekTag) e +1 ataque Boss!"
+            if (gained > 0) "Missão concluída! +$gained Nível(is), +$totalXp XP, +$totalGold Ouro ($weekTag)$shMsg e +1 ataque Boss!"
+            else "Missão concluída! +$totalXp XP, +$totalGold Ouro ($weekTag)$shMsg e +1 ataque Boss!"
         )
     }
 
@@ -395,39 +427,105 @@ class ErgaSeViewModel(
             it.copy(
                 penaltyMode = true,
                 streak = 0,
-                strArm = it.strArm.copy(penaltySeverity = severity)
+                strArm = it.strArm.copy(
+                    penaltySeverity = severity,
+                    penaltyChecks = listOf(false, false, false)
+                )
             )
         }
         _feedback.tryEmit(SystemFeedbackEvent.Alert)
-        showToast("Zona de Penalidade (${severity.label}) ativada! Bônus de XP e alocação ficam retidos até concluir.")
+        showToast("Zona de Penalidade (${severity.label}) ativada! Conclua os 3 blocos para sair.")
+    }
+
+    fun togglePenaltyCheck(index: Int) {
+        if (!_state.value.penaltyMode) return
+        var checkedNow = false
+        mutateAndSync { cur ->
+            val list = List(3) { cur.strArm.penaltyChecks.getOrElse(it) { false } }.toMutableList()
+            if (index in list.indices) {
+                list[index] = !list[index]
+                checkedNow = list[index]
+            }
+            cur.copy(strArm = cur.strArm.copy(penaltyChecks = list))
+        }
+        if (checkedNow) _feedback.tryEmit(SystemFeedbackEvent.Check)
     }
 
     fun completePenaltyMode() {
         val cur = _state.value
+        if (!cur.penaltyMode) return
+        if (!cur.strArm.penaltyChecks.all { it }) {
+            showToast("Marque os 3 blocos obrigatórios da Penalidade antes de concluir!")
+            return
+        }
         val wasSevere = cur.strArm.penaltySeverity == PenaltySeverity.SEVERE
+        val wasClassTrialPenalty = cur.strArm.pendingClassTrialPenalty
         val releasedXp = cur.strArm.heldXpBonus
         val now = System.currentTimeMillis()
-        val updated = cur.copy(
+        val rankIdx = StrArmFormulas.rankIdxFromLevel(cur.level)
+        val mods = StrArmFormulas.computeStatusModifiers(cur)
+        val build = ClassRuneSystem.computeActiveBuildBonuses(cur)
+        val goldGain = ((45 + rankIdx * 12 + mods.intQuestGoldBonus) * (1.0 + build.goldPct / 100.0)).roundToInt()
+
+        val drop = ClassRuneSystem.rollLootDrop(
+            source = LootSource.PENALTY,
+            rankIdx = rankIdx,
+            dropBonusPct = build.dropPct,
+            ownedInventory = cur.inventory,
+            ownedRunes = cur.strArm.ownedRunes
+        )
+        val (withDrop, dropMsg) = applyLootDrop(cur, drop)
+
+        val updated = withDrop.copy(
             penaltyMode = false,
-            xp = cur.xp + 90 + releasedXp,
-            gold = cur.gold + 40,
-            strArm = cur.strArm.copy(
+            xp = withDrop.xp + 90 + releasedXp,
+            gold = withDrop.gold + goldGain,
+            strArm = withDrop.strArm.copy(
                 heldXpBonus = 0,
                 heldPoints = 0,
-                nextSessionRecovery = wasSevere || cur.strArm.nextSessionRecovery,
-                recoveryUntilMs = if (wasSevere) now + 24L * 60L * 60L * 1000L else cur.strArm.recoveryUntilMs
+                penaltyChecks = listOf(false, false, false),
+                pendingClassTrialPenalty = false,
+                classTrialCooldownUntilMs = if (wasClassTrialPenalty) now + ClassRuneSystem.CLASS_TRIAL_COOLDOWN_MS else withDrop.strArm.classTrialCooldownUntilMs,
+                nextSessionRecovery = wasSevere || withDrop.strArm.nextSessionRecovery,
+                recoveryUntilMs = if (wasSevere) now + 24L * 60L * 60L * 1000L else withDrop.strArm.recoveryUntilMs
             )
         )
         val (leveled, gained) = WorkoutEngine.applyLevelUp(updated)
         _state.value = leveled
         persistState(leveled, false)
         _feedback.tryEmit(if (gained > 0) SystemFeedbackEvent.LevelUp else SystemFeedbackEvent.Check)
-        val recMsg = if (wasSevere) " Recuperação de 24h ativa." else ""
-        val xpMsg = if (releasedXp > 0) " (+$releasedXp XP retidos liberados)" else ""
+        val recMsg = if (wasSevere) " Recuperação 24h ativa." else ""
+        val cdMsg = if (wasClassTrialPenalty) " Nova tentativa de Classe em 1h." else ""
+        val xpMsg = if (releasedXp > 0) " (+$releasedXp XP retidos)" else ""
         showToast(
-            if (gained > 0) "Penalidade superada! Subiu +$gained nível(is)!$xpMsg$recMsg"
-            else "Penalidade superada! Sistema restaurado.$xpMsg$recMsg"
+            if (gained > 0) "Penalidade superada! +$gained nível(is), +$goldGain Ouro$xpMsg$dropMsg$cdMsg$recMsg"
+            else "Penalidade superada! +90 XP, +$goldGain Ouro$xpMsg$dropMsg$cdMsg$recMsg"
         )
+    }
+
+    private fun applyLootDrop(base: PlayerGameState, drop: LootDropResult?): Pair<PlayerGameState, String> {
+        if (drop == null) return base to ""
+        return when {
+            drop.alreadyOwnedGoldBonus > 0 -> {
+                base.copy(gold = base.gold + drop.alreadyOwnedGoldBonus) to
+                    " · Drop repetido (${drop.itemName}) convertido em +${drop.alreadyOwnedGoldBonus} Ouro!"
+            }
+            drop.isConsumable -> {
+                val qty = (base.consumables[drop.itemId] ?: 0) + 1
+                base.copy(consumables = base.consumables + (drop.itemId to qty)) to
+                    " · Drop [${drop.rarity.label}]: ${drop.itemName}!"
+            }
+            drop.isRune -> {
+                val nextRunes = (base.strArm.ownedRunes + drop.itemId).distinct()
+                base.copy(strArm = base.strArm.copy(ownedRunes = nextRunes)) to
+                    " · Runa [${drop.rarity.label}]: ${drop.itemName}!"
+            }
+            else -> {
+                val nextInv = (base.inventory + drop.itemId).distinct()
+                base.copy(inventory = nextInv) to
+                    " · Drop [${drop.rarity.label}]: ${drop.itemName}!"
+            }
+        }
     }
 
     // --- STATUS & EQUIP ---
@@ -441,6 +539,34 @@ class ErgaSeViewModel(
         mutateAndSync { it.copy(points = it.points - 1, stats = it.stats.plus(key, 1)) }
     }
 
+    fun allocateManaStat() {
+        val cur = _state.value
+        if (!ClassRuneSystem.isManaUnlocked(cur)) {
+            showToast("Desbloqueie Necromante (100% no Nv.40 ou Missão no Nv.50) para liberar a MANA.")
+            return
+        }
+        if (cur.penaltyMode) {
+            showToast("Alocação pausada na Zona de Penalidade.")
+            return
+        }
+        if (cur.points <= 0) return
+        val now = System.currentTimeMillis()
+        mutateAndSync { stateNow ->
+            val maxNow = ClassRuneSystem.getMaxMana(stateNow)
+            val effCur = ClassRuneSystem.getEffectiveCurrentMana(stateNow, now)
+            stateNow.copy(
+                points = stateNow.points - 1,
+                strArm = stateNow.strArm.copy(
+                    manaStat = (stateNow.strArm.manaStat + 1).coerceAtMost(999),
+                    manaCurrent = (effCur + ClassRuneSystem.MANA_PER_STAT_POINT).coerceAtMost(maxNow + ClassRuneSystem.MANA_PER_STAT_POINT),
+                    manaLastRegenMs = now
+                )
+            )
+        }
+        _feedback.tryEmit(SystemFeedbackEvent.Check)
+        showToast("+${ClassRuneSystem.MANA_PER_STAT_POINT} Mana Máx! Mais capacidade e usos de sombras.")
+    }
+
     fun attemptRankPromotion() {
         val cur = _state.value
         val rank = WorkoutEngine.getRank(cur.level)
@@ -452,19 +578,21 @@ class ErgaSeViewModel(
             showToast("Progresso insuficiente para promoção.")
             return
         }
-        val nextClass = if (rank.id == "C") "Necromante" else cur.hunterClass
+        if (cur.level < rank.maxLvl) {
+            showToast("Alcance o Nível ${rank.maxLvl} para solicitar a promoção de Rank.")
+            return
+        }
         val next = cur.copy(
             level = (cur.level + 1).coerceAtMost(120),
             promoProgress = 0,
             points = cur.points + 5,
             gold = cur.gold + 200,
-            hunterClass = nextClass,
             keyCastle = cur.keyCastle || (cur.level + 1 >= 21)
         )
         _state.value = next
         persistState(next, false)
         _feedback.tryEmit(SystemFeedbackEvent.LevelUp)
-        showToast("Despertar concluído! Novo Rank e +5 Pontos de Atributo!")
+        showToast("Despertar concluído! Novo Rank, +200 Ouro e +5 Pontos de Atributo!")
     }
 
     fun toggleEquipItem(itemId: String) {
@@ -480,32 +608,504 @@ class ErgaSeViewModel(
         _feedback.tryEmit(SystemFeedbackEvent.Check)
     }
 
+    fun sellItem(itemId: String) {
+        val cur = _state.value
+        if (itemId !in cur.inventory) return
+        val item = GameCatalog.findItem(itemId) ?: return
+        val sellGold = item.sellPrice
+        mutateAndSync { now ->
+            val slot = item.slot
+            val nextEquipped = if (slot != null && now.equipped[slot] == itemId) {
+                now.equipped.setSlot(slot, null)
+            } else now.equipped
+            now.copy(
+                gold = now.gold + sellGold,
+                inventory = now.inventory - itemId,
+                equipped = nextEquipped
+            )
+        }
+        _feedback.tryEmit(SystemFeedbackEvent.Purchase)
+        showToast("${item.name} vendido por +$sellGold Ouro!")
+    }
+
+    fun sellConsumable(consumableId: String) {
+        val cur = _state.value
+        val qty = cur.consumables[consumableId] ?: 0
+        if (qty <= 0) return
+        val item = GameCatalog.findItem(consumableId) ?: return
+        val sellGold = item.sellPrice
+        mutateAndSync { now ->
+            val currentQty = now.consumables[consumableId] ?: 0
+            now.copy(
+                gold = now.gold + sellGold,
+                consumables = now.consumables + (consumableId to (currentQty - 1).coerceAtLeast(0))
+            )
+        }
+        _feedback.tryEmit(SystemFeedbackEvent.Purchase)
+        showToast("1× ${item.name} vendido por +$sellGold Ouro!")
+    }
+
+    fun buyRune(runeId: String) {
+        val cur = _state.value
+        if (cur.penaltyMode) {
+            showToast("Loja bloqueada durante a Zona de Penalidade.")
+            return
+        }
+        val rune = ClassRuneSystem.findRune(runeId) ?: return
+        if (runeId in cur.strArm.ownedRunes) {
+            showToast("Você já possui a Runa ${rune.name}.")
+            return
+        }
+        if (cur.gold < rune.price) {
+            showToast("Ouro insuficiente.")
+            return
+        }
+        mutateAndSync {
+            it.copy(
+                gold = it.gold - rune.price,
+                strArm = it.strArm.copy(ownedRunes = (it.strArm.ownedRunes + runeId).distinct())
+            )
+        }
+        _feedback.tryEmit(SystemFeedbackEvent.Purchase)
+        showToast("Runa ${rune.name} adquirida!")
+    }
+
+    fun sellRune(runeId: String) {
+        val cur = _state.value
+        if (runeId !in cur.strArm.ownedRunes) return
+        val rune = ClassRuneSystem.findRune(runeId) ?: return
+        mutateAndSync {
+            it.copy(
+                gold = it.gold + rune.sellPrice,
+                strArm = it.strArm.copy(
+                    ownedRunes = it.strArm.ownedRunes - runeId,
+                    equippedRunes = it.strArm.equippedRunes - runeId
+                )
+            )
+        }
+        _feedback.tryEmit(SystemFeedbackEvent.Purchase)
+        showToast("Runa ${rune.name} vendida por +${rune.sellPrice} Ouro!")
+    }
+
+    fun toggleEquipRune(runeId: String) {
+        val cur = _state.value
+        if (runeId !in cur.strArm.ownedRunes) return
+        val equipped = cur.strArm.equippedRunes
+        if (runeId in equipped) {
+            mutateAndSync { it.copy(strArm = it.strArm.copy(equippedRunes = it.strArm.equippedRunes - runeId)) }
+            _feedback.tryEmit(SystemFeedbackEvent.Check)
+        } else {
+            if (equipped.size >= ClassRuneSystem.MAX_EQUIPPED_RUNES) {
+                showToast("Você só pode equipar até 2 Runas ao mesmo tempo.")
+                return
+            }
+            mutateAndSync {
+                it.copy(
+                    strArm = it.strArm.copy(
+                        equippedRunes = (it.strArm.equippedRunes + runeId).distinct().take(ClassRuneSystem.MAX_EQUIPPED_RUNES)
+                    )
+                )
+            }
+            _feedback.tryEmit(SystemFeedbackEvent.Check)
+        }
+    }
+
+    fun equipNormalClass(classId: String) {
+        val cur = _state.value
+        if (classId !in cur.strArm.unlockedClasses) return
+        val def = ClassRuneSystem.findNormalClass(classId) ?: return
+        val nextClass = if (cur.strArm.activeNormalClass == classId) null else classId
+        val label = buildClassDisplayLabel(nextClass, cur.strArm.activeHiddenClass)
+        mutateAndSync {
+            it.copy(
+                hunterClass = label,
+                strArm = it.strArm.copy(activeNormalClass = nextClass)
+            )
+        }
+        _feedback.tryEmit(SystemFeedbackEvent.Check)
+        showToast(if (nextClass != null) "Classe ${def.name} equipada!" else "Classe desequipada.")
+    }
+
+    fun equipHiddenClass(classId: String) {
+        val cur = _state.value
+        if (classId !in cur.strArm.unlockedClasses) return
+        val def = ClassRuneSystem.findHiddenClass(classId) ?: return
+        val nextHidden = if (cur.strArm.activeHiddenClass == classId) null else classId
+        val label = buildClassDisplayLabel(cur.strArm.activeNormalClass, nextHidden)
+        mutateAndSync {
+            it.copy(
+                hunterClass = label,
+                strArm = it.strArm.copy(activeHiddenClass = nextHidden)
+            )
+        }
+        _feedback.tryEmit(SystemFeedbackEvent.Check)
+        showToast(if (nextHidden != null) "Classe Exclusiva ${def.name} equipada!" else "Classe Exclusiva desequipada.")
+    }
+
+    private fun buildClassDisplayLabel(normalId: String?, hiddenId: String?): String {
+        val n = ClassRuneSystem.findNormalClass(normalId)?.name
+        val h = ClassRuneSystem.findHiddenClass(hiddenId)?.name
+        return when {
+            n != null && h != null -> "$n · $h"
+            n != null -> n
+            h != null -> h
+            else -> "Nenhuma"
+        }
+    }
+
+    // --- CLASS CHANGE MISSION (LV. 40+ NORMAL 20m / LV. 50 NECROMANTE 30m / LV. 100 MONARCA 30m) ---
+    fun startClassTrial() {
+        val cur = _state.value
+        val now = System.currentTimeMillis()
+        if (cur.level < ClassRuneSystem.NORMAL_CLASS_UNLOCK_LEVEL) {
+            showToast("A Missão de Mudança de Classe libera apenas no Nível 40.")
+            return
+        }
+        if (cur.penaltyMode) {
+            showToast("Conclua a Zona de Penalidade antes de iniciar a prova.")
+            return
+        }
+        if (cur.strArm.classTrialCooldownUntilMs > now) {
+            val remMin = ceil((cur.strArm.classTrialCooldownUntilMs - now) / 60000.0).toInt()
+            showToast("Aguarde $remMin min para refazer a Missão de Classe.")
+            return
+        }
+        val trial = ClassRuneSystem.generateClassTrial(cur, trialKind = "normal", nowMs = now)
+        mutateAndSync { it.copy(strArm = it.strArm.copy(activeClassTrial = trial)) }
+        _feedback.tryEmit(SystemFeedbackEvent.Alert)
+        showToast("Prova de 20 min iniciada! 100 pts liberam Necromante e a MANA automaticamente!")
+    }
+
+    fun startHiddenClassTrial(chosenId: String? = null) {
+        val cur = _state.value
+        val now = System.currentTimeMillis()
+        if (cur.penaltyMode) {
+            showToast("Conclua a Zona de Penalidade antes de iniciar a prova oculta.")
+            return
+        }
+        if (cur.strArm.classTrialCooldownUntilMs > now) {
+            val remMin = ceil((cur.strArm.classTrialCooldownUntilMs - now) / 60000.0).toInt()
+            showToast("Aguarde $remMin min após a penalidade para refazer a Prova Oculta.")
+            return
+        }
+        val hasNecro = ClassRuneSystem.hasNecromancer(cur)
+        val hasMonarch = ClassRuneSystem.hasMonarch(cur)
+
+        // Requesting Monarca evolution (Lv. 100, requires Necromante unlocked first)
+        if (chosenId == "shadow_monarch" || (hasNecro && !hasMonarch)) {
+            if (!hasNecro) {
+                showToast("Conquiste primeiro a classe Necromante para evoluir ao Monarca das Sombras!")
+                return
+            }
+            if (hasMonarch) {
+                showToast("Você já evoluiu para o Monarca das Sombras!")
+                return
+            }
+            if (cur.level < ClassRuneSystem.MONARCH_EVOLUTION_LEVEL) {
+                showToast("A evolução para Monarca das Sombras libera no Nível 100 (prova de 30 min).")
+                return
+            }
+            val trial = ClassRuneSystem.generateClassTrial(
+                cur,
+                isHiddenTrial = true,
+                hiddenTargetId = "shadow_monarch",
+                trialKind = "monarch",
+                nowMs = now
+            )
+            mutateAndSync { it.copy(strArm = it.strArm.copy(activeClassTrial = trial)) }
+            _feedback.tryEmit(SystemFeedbackEvent.Alert)
+            showToast("Prova Suprema de Evolução iniciada (30 min · meta 90%)!")
+            return
+        }
+
+        // Requesting Necromante unlock (Lv. 50 fallback if 100% wasn't reached at Lv. 40)
+        if (hasNecro) {
+            showToast("Você já desbloqueou Necromante! No Nv.100 libera a evolução para Monarca das Sombras.")
+            return
+        }
+        if (cur.level < ClassRuneSystem.HIDDEN_CLASS_FALLBACK_LEVEL) {
+            showToast("Faça 100% na prova do Nv.40 ou alcance o Nível 50 para liberar a Missão de Necromante (30 min).")
+            return
+        }
+        val trial = ClassRuneSystem.generateClassTrial(
+            cur,
+            isHiddenTrial = true,
+            hiddenTargetId = "necromancer",
+            trialKind = "necromancer",
+            nowMs = now
+        )
+        mutateAndSync { it.copy(strArm = it.strArm.copy(activeClassTrial = trial)) }
+        _feedback.tryEmit(SystemFeedbackEvent.Alert)
+        showToast("Missão Oculta de Necromante iniciada (30 min · meta 85%)!")
+    }
+
+    fun completeClassTrialRound() {
+        val cur = _state.value
+        val trial = cur.strArm.activeClassTrial ?: return
+        val now = System.currentTimeMillis()
+        if (now > trial.deadlineMs) {
+            val mins = if (trial.trialKind == "normal") 20 else 30
+            failClassTrial("Tempo de $mins minutos esgotado!")
+            return
+        }
+        val idx = trial.currentRoundIdx
+        if (idx >= trial.rounds.size) return
+        val round = trial.rounds[idx]
+        val nextScores = trial.classScores.toMutableMap()
+        round.classTags.forEach { tag ->
+            nextScores[tag] = (nextScores[tag] ?: 0) + round.pointsReward
+        }
+        val nextTrial = trial.copy(
+            currentRoundIdx = idx + 1,
+            earnedPoints = (trial.earnedPoints + round.pointsReward).coerceAtMost(trial.maxPoints),
+            strPoints = trial.strPoints + round.strPull,
+            endPoints = trial.endPoints + round.endPull,
+            classScores = nextScores
+        )
+        if (nextTrial.currentRoundIdx >= nextTrial.rounds.size) {
+            finishClassTrial(nextTrial)
+        } else {
+            mutateAndSync { it.copy(strArm = it.strArm.copy(activeClassTrial = nextTrial)) }
+            _feedback.tryEmit(SystemFeedbackEvent.Check)
+        }
+    }
+
+    private fun finishClassTrial(completed: com.example.data.ActiveClassTrial) {
+        val cur = _state.value
+        val now = System.currentTimeMillis()
+        val pct = (completed.earnedPoints * 100) / completed.maxPoints.coerceAtLeast(1)
+        val build = ClassRuneSystem.computeActiveBuildBonuses(cur)
+        val goldGain = ((if (completed.trialKind == "monarch") 600 else if (completed.trialKind == "necromancer") 420 else 300) * (1.0 + build.goldPct / 100.0)).roundToInt()
+
+        if (completed.trialKind == "monarch") {
+            if (pct < completed.passThresholdPct) {
+                failClassTrial("Pontuação insuficiente para Evolução ($pct% · meta ${completed.passThresholdPct}%).")
+                return
+            }
+            val unlocked = (cur.strArm.unlockedClasses + listOf("necromancer", "shadow_monarch")).distinct()
+            val tmpStrArm = cur.strArm.copy(
+                unlockedClasses = unlocked,
+                activeHiddenClass = "shadow_monarch",
+                hiddenClassUnlocked = true,
+                hiddenClassCompleted = true,
+                monarchEvolved = true,
+                activeClassTrial = null,
+                manaLastRegenMs = now
+            )
+            val tmpState = cur.copy(strArm = tmpStrArm)
+            val newMaxMana = ClassRuneSystem.getMaxMana(tmpState)
+            val updated = tmpState.copy(
+                gold = cur.gold + goldGain,
+                hunterClass = buildClassDisplayLabel(cur.strArm.activeNormalClass, "shadow_monarch"),
+                strArm = tmpStrArm.copy(manaCurrent = newMaxMana)
+            )
+            _state.value = updated
+            persistState(updated, false)
+            _feedback.tryEmit(SystemFeedbackEvent.LevelUp)
+            showToast("EVOLUÇÃO COMPLETA: Monarca das Sombras! +3 em todos os atributos, +60 Mana Máx ($newMaxMana total) e +$goldGain Ouro!")
+            return
+        }
+
+        if (completed.trialKind == "necromancer" || completed.isHiddenTrial) {
+            if (pct < completed.passThresholdPct) {
+                failClassTrial("Pontuação insuficiente para Necromante ($pct% · meta ${completed.passThresholdPct}%).")
+                return
+            }
+            val unlocked = (cur.strArm.unlockedClasses + "necromancer").distinct()
+            val tmpStrArm = cur.strArm.copy(
+                unlockedClasses = unlocked,
+                activeHiddenClass = "necromancer",
+                hiddenClassUnlocked = true,
+                hiddenClassCompleted = true,
+                activeClassTrial = null,
+                manaLastRegenMs = now
+            )
+            val tmpState = cur.copy(strArm = tmpStrArm)
+            val newMaxMana = ClassRuneSystem.getMaxMana(tmpState)
+            val updated = tmpState.copy(
+                gold = cur.gold + goldGain,
+                hunterClass = buildClassDisplayLabel(cur.strArm.activeNormalClass, "necromancer"),
+                strArm = tmpStrArm.copy(manaCurrent = newMaxMana)
+            )
+            _state.value = updated
+            persistState(updated, false)
+            _feedback.tryEmit(SystemFeedbackEvent.LevelUp)
+            showToast("Classe Oculta Desbloqueada: Necromante! Atributo roxo MANA liberado ($newMaxMana/$newMaxMana) e +$goldGain Ouro!")
+            return
+        }
+
+        // Normal Class Trial (Lv. 40, 20m): >=100% unlocks Necromante directly + MANA immediately!
+        val eligible = ClassRuneSystem.NORMAL_CLASSES.filter { completed.earnedPoints >= it.minPoints }
+        if (eligible.isEmpty()) {
+            failClassTrial("Pontuação insuficiente (${completed.earnedPoints}/${completed.maxPoints}).")
+            return
+        }
+        val bestMatch = eligible.maxByOrNull { def ->
+            (completed.classScores[def.id] ?: 0) * 10 + def.minPoints
+        } ?: eligible.first()
+
+        val reached100 = pct >= 100
+        val unlockedBase = (cur.strArm.unlockedClasses + eligible.map { it.id }).toMutableList()
+        val unlockedNecroNow = reached100 && !ClassRuneSystem.hasNecromancer(cur)
+        if (unlockedNecroNow) unlockedBase.add("necromancer")
+        val nextHidden = if (unlockedNecroNow) "necromancer" else cur.strArm.activeHiddenClass
+
+        val tmpStrArm = cur.strArm.copy(
+            unlockedClasses = unlockedBase.distinct(),
+            activeNormalClass = bestMatch.id,
+            activeHiddenClass = nextHidden,
+            hiddenClassUnlocked = cur.strArm.hiddenClassUnlocked || reached100,
+            hiddenClassCompleted = cur.strArm.hiddenClassCompleted || unlockedNecroNow,
+            activeClassTrial = null,
+            manaLastRegenMs = if (unlockedNecroNow) now else cur.strArm.manaLastRegenMs
+        )
+        val tmpState = cur.copy(strArm = tmpStrArm)
+        val nextManaCur = if (unlockedNecroNow) ClassRuneSystem.getMaxMana(tmpState) else cur.strArm.manaCurrent
+        val updated = tmpState.copy(
+            gold = cur.gold + goldGain,
+            hunterClass = buildClassDisplayLabel(bestMatch.id, nextHidden),
+            strArm = tmpStrArm.copy(manaCurrent = nextManaCur)
+        )
+        _state.value = updated
+        persistState(updated, false)
+        _feedback.tryEmit(SystemFeedbackEvent.LevelUp)
+        val hiddenMsg = if (unlockedNecroNow) {
+            " 100%! Necromante + atributo roxo MANA desbloqueados!"
+        } else ""
+        showToast("Classe obtida: ${bestMatch.name}! (${eligible.size} classe(s) liberada(s), +$goldGain Ouro)$hiddenMsg")
+    }
+
+    fun failClassTrial(reason: String = "Você abandonou a Missão de Mudança de Classe.") {
+        mutateAndSync { cur ->
+            cur.copy(
+                penaltyMode = true,
+                streak = 0,
+                strArm = cur.strArm.copy(
+                    penaltySeverity = PenaltySeverity.MODERATE,
+                    penaltyChecks = listOf(false, false, false),
+                    pendingClassTrialPenalty = true,
+                    activeClassTrial = null
+                )
+            )
+        }
+        _feedback.tryEmit(SystemFeedbackEvent.Alert)
+        showToast("$reason Zona de Penalidade ativada (nova tentativa 1h após concluir).")
+    }
+
     fun toggleEquipShadow(shadowId: String) {
         val cur = _state.value
         val target = cur.shadows.firstOrNull { it.id == shadowId } ?: return
-        if (!target.equipped && cur.shadows.count { it.equipped } >= 3) {
-            showToast("Você só pode equipar até 3 sombras ativas.")
+        val maxSlots = ClassRuneSystem.getMaxActiveShadows(cur)
+        if (!target.equipped && cur.shadows.count { it.equipped } >= maxSlots) {
+            val tip = if (ClassRuneSystem.isManaUnlocked(cur)) {
+                "Aumente sua MANA para carregar mais sombras."
+            } else {
+                "Desbloqueie Necromante para liberar MANA e carregar mais sombras."
+            }
+            showToast("Limite atual: $maxSlots sombra(s) ativa(s). $tip")
             return
         }
         mutateAndSync { stateNow ->
+            val nextShadows = stateNow.shadows.map {
+                if (it.id == shadowId) it.copy(equipped = !it.equipped) else it
+            }
+            val nextComp = when {
+                target.equipped && stateNow.strArm.activeCompanionShadowId == shadowId -> null
+                !target.equipped && stateNow.strArm.activeCompanionShadowId == null -> shadowId
+                else -> stateNow.strArm.activeCompanionShadowId
+            }
             stateNow.copy(
-                shadows = stateNow.shadows.map {
-                    if (it.id == shadowId) it.copy(equipped = !it.equipped) else it
-                }
+                shadows = nextShadows,
+                strArm = stateNow.strArm.copy(
+                    activeCompanionShadowId = nextComp,
+                    shadowAidActive = if (nextComp == null) false else stateNow.strArm.shadowAidActive
+                )
             )
         }
         _feedback.tryEmit(SystemFeedbackEvent.Check)
     }
 
-    private fun addXpToEquippedShadows(shadows: List<ShadowUnit>, xpGain: Int): List<ShadowUnit> =
+    fun selectCompanionShadow(shadowId: String) {
+        val cur = _state.value
+        val target = cur.shadows.firstOrNull { it.id == shadowId } ?: return
+        if (!target.equipped) {
+            showToast("Equipe a sombra primeiro para selecioná-la como companheira.")
+            return
+        }
+        val meta = GameCatalog.findShadowMeta(shadowId)
+        mutateAndSync { it.copy(strArm = it.strArm.copy(activeCompanionShadowId = shadowId)) }
+        _feedback.tryEmit(SystemFeedbackEvent.Check)
+        showToast("${meta?.name ?: "Sombra"} definida como Companheira de Treino!")
+    }
+
+    fun activateShadowAid() {
+        val cur = _state.value
+        val now = System.currentTimeMillis()
+        val today = BrasiliaTime.getDateString(now)
+        if (cur.penaltyMode) {
+            showToast("Conclua a Zona de Penalidade antes de invocar sombras.")
+            return
+        }
+        if (cur.strArm.shadowAidActive) {
+            showToast("Sua sombra companheira já está ativa para o próximo treino!")
+            return
+        }
+        val companion = cur.shadows.firstOrNull { it.equipped && it.id == cur.strArm.activeCompanionShadowId }
+            ?: cur.shadows.firstOrNull { it.equipped }
+        if (companion == null) {
+            showToast("Equipe ao menos 1 sombra para pedir ajuda no treino.")
+            return
+        }
+        val usesToday = ClassRuneSystem.getShadowUsesToday(cur, today)
+        val maxUses = ClassRuneSystem.getMaxShadowUsesPerDay(cur)
+        if (usesToday >= maxUses) {
+            showToast("Limite diário atingido ($usesToday/$maxUses usos). Aumente sua MANA ou aguarde o reset!")
+            return
+        }
+        val manaUnlocked = ClassRuneSystem.isManaUnlocked(cur)
+        val effMana = ClassRuneSystem.getEffectiveCurrentMana(cur, now)
+        if (manaUnlocked && effMana < ClassRuneSystem.SHADOW_USE_MANA_COST) {
+            showToast("Mana insuficiente (${effMana}/${ClassRuneSystem.SHADOW_USE_MANA_COST}). Recarrega +10 a cada 30 min ou com Pedra de Mana!")
+            return
+        }
+        val meta = GameCatalog.findShadowMeta(companion.id)
+        val bonusPct = ClassRuneSystem.getShadowAidBonusPct(companion).roundToInt()
+        mutateAndSync { stateNow ->
+            stateNow.copy(
+                strArm = stateNow.strArm.copy(
+                    activeCompanionShadowId = companion.id,
+                    shadowAidActive = true,
+                    shadowUsesDateBr = today,
+                    shadowUsesToday = usesToday + 1,
+                    manaCurrent = if (manaUnlocked) (effMana - ClassRuneSystem.SHADOW_USE_MANA_COST).coerceAtLeast(0) else stateNow.strArm.manaCurrent,
+                    manaLastRegenMs = if (manaUnlocked) now else stateNow.strArm.manaLastRegenMs
+                )
+            )
+        }
+        _feedback.tryEmit(SystemFeedbackEvent.BossHit)
+        val costTxt = if (manaUnlocked) " (-${ClassRuneSystem.SHADOW_USE_MANA_COST} Mana)" else " (${usesToday + 1}/$maxUses hoje)"
+        showToast("${meta?.name ?: "Sombra"} invocada!$costTxt +$bonusPct% XP/Dano Boss e +60% XP p/ ela no próximo treino!")
+    }
+
+    private fun addXpToEquippedShadows(
+        shadows: List<ShadowUnit>,
+        xpGain: Int,
+        boostedCompanionId: String? = null
+    ): List<ShadowUnit> =
         shadows.map { sh ->
             if (!sh.equipped) sh
             else {
-                var newXp = sh.xp + xpGain
+                val gain = if (boostedCompanionId != null && sh.id == boostedCompanionId) {
+                    (xpGain * 1.6).roundToInt()
+                } else xpGain
+                var newXp = sh.xp + gain
                 var newLvl = sh.lvl
-                while (newXp >= newLvl * 100 && newLvl < 20) {
+                while (newXp >= newLvl * 100 && newLvl < ClassRuneSystem.SHADOW_MAX_LEVEL) {
                     newXp -= newLvl * 100
                     newLvl++
+                }
+                if (newLvl >= ClassRuneSystem.SHADOW_MAX_LEVEL) {
+                    newXp = 0
                 }
                 sh.copy(xp = newXp, lvl = newLvl)
             }
@@ -541,13 +1141,79 @@ class ErgaSeViewModel(
 
     fun useConsumable(consumable: ConsumableId) {
         val cur = _state.value
+        val now = System.currentTimeMillis()
+        val today = BrasiliaTime.getDateString(now)
         val qty = cur.consumables[consumable.key] ?: 0
         if (qty <= 0) return
         if (consumable == ConsumableId.POTION && !cur.penaltyMode) {
             showToast("Você não está na Zona de Penalidade; a Poção protege automaticamente em caso de falha.")
             return
         }
+        if (consumable == ConsumableId.PORTAL_ACCELERATOR) {
+            val remMs = (cur.nextPortalUnlockTs - now).coerceAtLeast(0L)
+            if (remMs <= 0L) {
+                showToast("Nenhum portal está em espera agora!")
+                return
+            }
+            val used = ClassRuneSystem.getPortalAccelUsesToday(cur, today)
+            if (used >= ClassRuneSystem.MAX_PORTAL_ACCEL_USES_PER_DAY) {
+                showToast("Limite diário atingido ($used/${ClassRuneSystem.MAX_PORTAL_ACCEL_USES_PER_DAY} Aceleradores hoje).")
+                return
+            }
+            val nextUnlock = (cur.nextPortalUnlockTs - ClassRuneSystem.PORTAL_ACCEL_REDUCTION_MS).coerceAtLeast(now)
+            val prevRiftUsed = ClassRuneSystem.getRiftKeyUsesToday(cur, today)
+            mutateAndSync {
+                it.copy(
+                    consumables = it.consumables + (consumable.key to (qty - 1)),
+                    nextPortalUnlockTs = nextUnlock,
+                    strArm = it.strArm.copy(
+                        portalAccelUsesDateBr = today,
+                        portalAccelUsesToday = used + 1,
+                        riftKeyUsesToday = prevRiftUsed
+                    )
+                )
+            }
+            _feedback.tryEmit(SystemFeedbackEvent.Check)
+            val remMin = ceil(((nextUnlock - now).coerceAtLeast(0L)) / 60000.0).toInt()
+            showToast(
+                if (remMin <= 0) "Acelerador usado! Portal liberado imediatamente! (${used + 1}/${ClassRuneSystem.MAX_PORTAL_ACCEL_USES_PER_DAY} hoje)"
+                else "Acelerador usado! -30 min na espera (restam ${remMin}m · ${used + 1}/${ClassRuneSystem.MAX_PORTAL_ACCEL_USES_PER_DAY} hoje)."
+            )
+            return
+        }
+        if (consumable == ConsumableId.RIFT_KEY) {
+            val remMs = (cur.nextPortalUnlockTs - now).coerceAtLeast(0L)
+            if (remMs <= 0L) {
+                showToast("Nenhum portal está em espera agora!")
+                return
+            }
+            val used = ClassRuneSystem.getRiftKeyUsesToday(cur, today)
+            if (used >= ClassRuneSystem.MAX_RIFT_KEY_USES_PER_DAY) {
+                showToast("Limite diário atingido ($used/${ClassRuneSystem.MAX_RIFT_KEY_USES_PER_DAY} Chaves Dimensionais hoje).")
+                return
+            }
+            val prevAccelUsed = ClassRuneSystem.getPortalAccelUsesToday(cur, today)
+            mutateAndSync {
+                it.copy(
+                    consumables = it.consumables + (consumable.key to (qty - 1)),
+                    nextPortalUnlockTs = 0L,
+                    strArm = it.strArm.copy(
+                        portalAccelUsesDateBr = today,
+                        portalAccelUsesToday = prevAccelUsed,
+                        riftKeyUsesToday = used + 1
+                    )
+                )
+            }
+            _feedback.tryEmit(SystemFeedbackEvent.LevelUp)
+            showToast("Chave Dimensional usada! Espera removida — entre no próximo portal agora! (${used + 1}/${ClassRuneSystem.MAX_RIFT_KEY_USES_PER_DAY} hoje)")
+            return
+        }
         val base = cur.copy(consumables = cur.consumables + (consumable.key to (qty - 1)))
+        val manaUnlocked = ClassRuneSystem.isManaUnlocked(base)
+        val restoredMana = if (manaUnlocked && consumable == ConsumableId.MANA_STONE) {
+            val maxMana = ClassRuneSystem.getMaxMana(base)
+            (ClassRuneSystem.getEffectiveCurrentMana(base, now) + 40).coerceAtMost(maxMana)
+        } else base.strArm.manaCurrent
         val modified = when (consumable) {
             ConsumableId.POTION -> base.copy(
                 penaltyMode = false,
@@ -555,8 +1221,16 @@ class ErgaSeViewModel(
                 strArm = base.strArm.copy(heldXpBonus = 0, heldPoints = 0)
             )
             ConsumableId.PURIFIED_WATER -> base.copy(xp = base.xp + 35, gold = base.gold + 15)
-            ConsumableId.MANA_STONE -> base.copy(xp = base.xp + 50, points = base.points + 1)
+            ConsumableId.MANA_STONE -> base.copy(
+                xp = base.xp + 50,
+                points = base.points + 1,
+                strArm = base.strArm.copy(
+                    manaCurrent = restoredMana,
+                    manaLastRegenMs = if (manaUnlocked) now else base.strArm.manaLastRegenMs
+                )
+            )
             ConsumableId.CRYSTAL_SHARD -> base.copy(stats = base.stats.plus(StatKey.FOR, 1).plus(StatKey.AGI, 1))
+            ConsumableId.PORTAL_ACCELERATOR, ConsumableId.RIFT_KEY -> base
         }
         val (leveled, gained) = WorkoutEngine.applyLevelUp(modified)
         _state.value = leveled
@@ -565,8 +1239,9 @@ class ErgaSeViewModel(
         val effectMsg = when (consumable) {
             ConsumableId.POTION -> "Poção usada! Você saiu da Zona de Penalidade."
             ConsumableId.PURIFIED_WATER -> "Elixir usado: +35 XP e +15 Ouro!"
-            ConsumableId.MANA_STONE -> "Pedra de Mana usada: +50 XP e +1 Ponto de Atributo!"
+            ConsumableId.MANA_STONE -> if (manaUnlocked) "Pedra de Mana: +50 XP, +1 Ponto e +40 Mana!" else "Pedra de Mana usada: +50 XP e +1 Ponto de Atributo!"
             ConsumableId.CRYSTAL_SHARD -> "Fragmento usado: +1 FOR e +1 AGI permanentes!"
+            ConsumableId.PORTAL_ACCELERATOR, ConsumableId.RIFT_KEY -> ""
         }
         showToast(if (gained > 0) "$effectMsg Subiu +$gained nível(is)!" else effectMsg)
     }
@@ -632,43 +1307,56 @@ class ErgaSeViewModel(
             nextStats = nextStats.plus(session.rewardStatKey, session.rewardStatGain)
         }
 
-        val inv = cur.inventory.toMutableList()
-        var dropMsg = ""
-        if (Random.nextFloat() < (if (session.redPortal) 0.55f else 0.25f)) {
-            val missingDrop = GameCatalog.BOSS_DROPS.firstOrNull { it.id !in inv }
-            if (missingDrop != null) {
-                inv.add(missingDrop.id)
-                dropMsg = " · Drop: ${missingDrop.name}!"
-            }
-        }
+        val mods = StrArmFormulas.computeStatusModifiers(cur)
+        val build = ClassRuneSystem.computeActiveBuildBonuses(cur)
+        val rankIdx = StrArmFormulas.rankIdxFromLevel(cur.level)
+        val lootSource = if (session.redPortal) LootSource.RED_PORTAL else LootSource.BLUE_PORTAL
+        val drop = ClassRuneSystem.rollLootDrop(
+            source = lootSource,
+            rankIdx = rankIdx,
+            dropBonusPct = build.dropPct,
+            ownedInventory = cur.inventory,
+            ownedRunes = cur.strArm.ownedRunes
+        )
+        val (withDrop, dropTxt) = applyLootDrop(cur, drop)
+        var dropMsg = dropTxt
 
-        val shadows = cur.shadows.toMutableList()
+        val shadows = withDrop.shadows.toMutableList()
         if ((session.redPortal || cur.level >= 15) && shadows.size < GameCatalog.ALL_SHADOWS.size && Random.nextFloat() < (if (session.redPortal) 0.65f else 0.35f)) {
             val nextMeta = GameCatalog.ALL_SHADOWS.firstOrNull { m -> shadows.none { it.id == m.id } }
             if (nextMeta != null) {
-                shadows.add(ShadowUnit(nextMeta.id, 1, 0, shadows.count { it.equipped } < 3))
+                val maxSh = ClassRuneSystem.getMaxActiveShadows(cur)
+                shadows.add(ShadowUnit(nextMeta.id, 1, 0, shadows.count { it.equipped } < maxSh))
                 dropMsg += " · Sombra extraída: ${nextMeta.name}!"
             }
         }
 
-        val mods = StrArmFormulas.computeStatusModifiers(cur)
-        val portalXp = (session.rewardXp * (1.0 + mods.intPerXpBonusPct / 100.0)).roundToInt()
-        val portalGold = session.rewardGold + mods.intQuestGoldBonus
-        val next = cur.copy(
-            xp = if (cur.penaltyMode) cur.xp else cur.xp + portalXp,
-            gold = cur.gold + portalGold,
+        val aidActive = cur.strArm.shadowAidActive
+        val companion = if (aidActive) {
+            shadows.firstOrNull { it.equipped && it.id == cur.strArm.activeCompanionShadowId }
+                ?: shadows.firstOrNull { it.equipped }
+        } else null
+        val aidBonusPct = ClassRuneSystem.getShadowAidBonusPct(companion)
+        val portalXp = (session.rewardXp * (1.0 + (mods.intPerXpBonusPct + aidBonusPct) / 100.0)).roundToInt()
+        val portalGold = ((session.rewardGold + mods.intQuestGoldBonus) * (1.0 + build.goldPct / 100.0)).roundToInt()
+        val shXp = (65 * (1.0 + build.shadowXpPct / 100.0)).roundToInt()
+        val next = withDrop.copy(
+            xp = if (cur.penaltyMode) withDrop.xp else withDrop.xp + portalXp,
+            gold = withDrop.gold + portalGold,
             stats = nextStats,
-            inventory = inv,
-            shadows = addXpToEquippedShadows(shadows, 60),
-            promoProgress = cur.promoProgress + 1,
-            portalRotation = if (session.redPortal) cur.portalRotation else cur.portalRotation + 1,
-            redPortalRotation = if (session.redPortal) cur.redPortalRotation + 1 else cur.redPortalRotation,
-            nextPortalUnlockTs = now + 15 * 60 * 1000L,
+            shadows = addXpToEquippedShadows(shadows, shXp, if (aidActive) companion?.id else null),
+            promoProgress = withDrop.promoProgress + 1,
+            portalRotation = if (session.redPortal) withDrop.portalRotation else withDrop.portalRotation + 1,
+            redPortalRotation = if (session.redPortal) withDrop.redPortalRotation + 1 else withDrop.redPortalRotation,
+            nextPortalUnlockTs = now + ClassRuneSystem.PORTAL_COOLDOWN_MS,
             activePortal = null,
             dailyBossTracker = if (session.redPortal) {
                 tracker.copy(bonusAttacksEarned = (tracker.bonusAttacksEarned + 1).coerceAtMost(2))
             } else tracker,
-            strArm = if (cur.penaltyMode) cur.strArm.copy(heldXpBonus = cur.strArm.heldXpBonus + portalXp) else cur.strArm
+            strArm = withDrop.strArm.copy(
+                shadowAidActive = false,
+                heldXpBonus = if (cur.penaltyMode) withDrop.strArm.heldXpBonus + portalXp else withDrop.strArm.heldXpBonus
+            )
         )
         val (leveled, gained) = WorkoutEngine.applyLevelUp(next)
         _state.value = leveled
@@ -676,7 +1364,7 @@ class ErgaSeViewModel(
         _feedback.tryEmit(if (gained > 0) SystemFeedbackEvent.LevelUp else SystemFeedbackEvent.Check)
         val lvlMsg = if (gained > 0) " · +$gained Nível(is)!" else ""
         val xpTag = if (cur.penaltyMode) "+$portalXp XP (retido)" else "+$portalXp XP"
-        showToast("Portal limpo! $xpTag, +$portalGold Ouro$lvlMsg$dropMsg")
+        showToast("Portal limpo! $xpTag, +$portalGold Ouro$lvlMsg$dropMsg · Espera 1h (use Acelerador/Chave).")
     }
 
     fun conquerCastleFloor() {
@@ -686,17 +1374,40 @@ class ErgaSeViewModel(
             return
         }
         val floor = cur.castleFloor
+        val rankIdx = StrArmFormulas.rankIdxFromLevel(cur.level)
         val mods = StrArmFormulas.computeStatusModifiers(cur)
-        val xpGain = ((220 + floor * 12) * (1.0 + mods.intPerXpBonusPct / 100.0)).roundToInt()
-        val goldGain = 150 + floor * 8 + mods.intQuestGoldBonus
-        val updated = cur.copy(
+        val build = ClassRuneSystem.computeActiveBuildBonuses(cur)
+        val aidActive = cur.strArm.shadowAidActive
+        val companion = if (aidActive) {
+            cur.shadows.firstOrNull { it.equipped && it.id == cur.strArm.activeCompanionShadowId }
+                ?: cur.shadows.firstOrNull { it.equipped }
+        } else null
+        val aidBonusPct = ClassRuneSystem.getShadowAidBonusPct(companion)
+        val xpGain = ((220 + floor * 12) * (1.0 + (mods.intPerXpBonusPct + aidBonusPct) / 100.0)).roundToInt()
+        val goldGain = ((150 + floor * 8 + mods.intQuestGoldBonus) * (1.0 + build.goldPct / 100.0)).roundToInt()
+        val shXp = (85 * (1.0 + build.shadowXpPct / 100.0)).roundToInt()
+
+        val drop = ClassRuneSystem.rollLootDrop(
+            source = LootSource.CASTLE,
+            rankIdx = rankIdx,
+            castleFloor = floor,
+            dropBonusPct = build.dropPct,
+            ownedInventory = cur.inventory,
+            ownedRunes = cur.strArm.ownedRunes
+        )
+        val (withDrop, dropMsg) = applyLootDrop(cur, drop)
+
+        val updated = withDrop.copy(
             castleFloor = (floor + 1).coerceAtMost(100),
-            xp = if (cur.penaltyMode) cur.xp else cur.xp + xpGain,
-            gold = cur.gold + goldGain,
-            keyGate = cur.keyGate || floor >= 1,
-            keyCartenon = cur.keyCartenon || floor >= 75,
-            shadows = addXpToEquippedShadows(cur.shadows, 80),
-            strArm = if (cur.penaltyMode) cur.strArm.copy(heldXpBonus = cur.strArm.heldXpBonus + xpGain) else cur.strArm
+            xp = if (cur.penaltyMode) withDrop.xp else withDrop.xp + xpGain,
+            gold = withDrop.gold + goldGain,
+            keyGate = withDrop.keyGate || floor >= 1,
+            keyCartenon = withDrop.keyCartenon || floor >= 75,
+            shadows = addXpToEquippedShadows(withDrop.shadows, shXp, if (aidActive) companion?.id else null),
+            strArm = withDrop.strArm.copy(
+                shadowAidActive = false,
+                heldXpBonus = if (cur.penaltyMode) withDrop.strArm.heldXpBonus + xpGain else withDrop.strArm.heldXpBonus
+            )
         )
         val (leveled, gained) = WorkoutEngine.applyLevelUp(updated)
         _state.value = leveled
@@ -704,7 +1415,7 @@ class ErgaSeViewModel(
         _feedback.tryEmit(if (gained > 0) SystemFeedbackEvent.LevelUp else SystemFeedbackEvent.Check)
         val lvlMsg = if (gained > 0) " Subiu +$gained nível(is)!" else ""
         val xpTag = if (cur.penaltyMode) "+$xpGain XP (retido)" else "+$xpGain XP"
-        showToast("Andar $floor conquistado! $xpTag, +$goldGain Ouro. Andar ${leveled.castleFloor}.$lvlMsg")
+        showToast("Andar $floor conquistado! $xpTag, +$goldGain Ouro.$dropMsg Andar ${leveled.castleFloor}.$lvlMsg")
     }
 
     // --- GUILD, FRIENDS, BOSS RAID & DUELS ---
@@ -786,9 +1497,20 @@ class ErgaSeViewModel(
             )
             _isAttackingBoss.value = false
             res.onSuccess { outcome ->
+                val aidWasActive = cur.strArm.shadowAidActive
+                val companionId = if (aidWasActive) {
+                    cur.shadows.firstOrNull { it.equipped && it.id == cur.strArm.activeCompanionShadowId }?.id
+                        ?: cur.shadows.firstOrNull { it.equipped }?.id
+                } else null
                 mutateAndSync { latest ->
                     val tracker = if (latest.dailyBossTracker.dateBr == today) latest.dailyBossTracker else DailyBossTracker(dateBr = today)
-                    latest.copy(dailyBossTracker = tracker.copy(attacksUsed = tracker.attacksUsed + 1))
+                    val build = ClassRuneSystem.computeActiveBuildBonuses(latest)
+                    val shXp = (50 * (1.0 + build.shadowXpPct / 100.0)).roundToInt()
+                    latest.copy(
+                        dailyBossTracker = tracker.copy(attacksUsed = tracker.attacksUsed + 1),
+                        shadows = addXpToEquippedShadows(latest.shadows, shXp, companionId),
+                        strArm = latest.strArm.copy(shadowAidActive = false)
+                    )
                 }
                 _feedback.tryEmit(if (outcome.defeatedNow) SystemFeedbackEvent.LevelUp else SystemFeedbackEvent.BossHit)
                 showToast(
@@ -821,8 +1543,9 @@ class ErgaSeViewModel(
                 .onSuccess {
                     val cur = _state.value
                     val mods = StrArmFormulas.computeStatusModifiers(cur)
+                    val build = ClassRuneSystem.computeActiveBuildBonuses(cur)
                     val totalXp = (xpReward * (1.0 + mods.intPerXpBonusPct / 100.0)).roundToInt()
-                    val totalGold = goldReward + mods.intQuestGoldBonus
+                    val totalGold = ((goldReward + mods.intQuestGoldBonus) * (1.0 + build.goldPct / 100.0)).roundToInt()
                     val updated = cur.copy(
                         xp = if (cur.penaltyMode) cur.xp else cur.xp + totalXp,
                         gold = cur.gold + totalGold,
@@ -898,8 +1621,9 @@ class ErgaSeViewModel(
                 .onSuccess {
                     val cur = _state.value
                     val mods = StrArmFormulas.computeStatusModifiers(cur)
+                    val build = ClassRuneSystem.computeActiveBuildBonuses(cur)
                     val duelXp = (challenge.xp.toInt() * (1.0 + mods.intPerXpBonusPct / 100.0)).roundToInt()
-                    val duelGold = challenge.gold.toInt() + mods.intQuestGoldBonus
+                    val duelGold = ((challenge.gold.toInt() + mods.intQuestGoldBonus) * (1.0 + build.goldPct / 100.0)).roundToInt()
                     val updated = cur.copy(
                         xp = if (cur.penaltyMode) cur.xp else cur.xp + duelXp,
                         gold = cur.gold + duelGold,
@@ -953,7 +1677,8 @@ class ErgaSeViewModel(
         config: EquipmentConfig,
         dumbbellKg: Int,
         endurancePref: com.example.data.EndurancePreference = _state.value.strArm.endurancePref,
-        locomotionPref: com.example.data.LocomotionPreference = _state.value.strArm.locomotionPref
+        locomotionPref: com.example.data.LocomotionPreference = _state.value.strArm.locomotionPref,
+        enabledExercises: Set<String> = _state.value.strArm.enabledExercises
     ) {
         mutateAndSync {
             it.copy(
@@ -962,7 +1687,8 @@ class ErgaSeViewModel(
                 dumbbellKg = dumbbellKg.coerceIn(2, 120),
                 strArm = it.strArm.copy(
                     endurancePref = endurancePref,
-                    locomotionPref = locomotionPref
+                    locomotionPref = locomotionPref,
+                    enabledExercises = ExerciseToggle.sanitize(enabledExercises)
                 )
             )
         }

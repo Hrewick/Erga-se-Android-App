@@ -49,8 +49,19 @@ object WorkoutEngine {
         state.shadows.filter { it.equipped }.forEach { sh ->
             val meta = GameCatalog.findShadowMeta(sh.id)
             if (meta != null) {
-                total = total.plus(meta.bonusStat, meta.baseBonus + (sh.lvl * 1.5).toInt())
+                total = total.plus(meta.bonusStat, ClassRuneSystem.getShadowBonusValue(meta, sh.lvl))
+                val allBoost = sh.lvl / 8
+                if (allBoost > 0) {
+                    StatKey.entries.forEach { k ->
+                        total = total.plus(k, allBoost)
+                    }
+                }
             }
+        }
+        // Apply flat stat bonuses from equipped Normal Class, Hidden Class, and up to 2 Runes
+        val buildFlat = ClassRuneSystem.computeActiveBuildBonuses(state).flatStats
+        buildFlat.forEach { (k, v) ->
+            total = total.plus(k, v)
         }
         return total
     }
@@ -62,7 +73,8 @@ object WorkoutEngine {
             max(0, eff.vit - 10) +
             max(0, eff.sen - 10) +
             max(0, eff.intStat - 10)
-        return statGain + max(0, state.level - 1) * 5
+        val manaBonus = if (ClassRuneSystem.isManaUnlocked(state)) state.strArm.manaStat * 2 + (if (ClassRuneSystem.hasMonarch(state)) 20 else 0) else 0
+        return statGain + manaBonus + max(0, state.level - 1) * 5
     }
 
     fun getDominantStat(stats: HunterStats): StatKey? {
@@ -251,11 +263,13 @@ object WorkoutEngine {
         val endLoadStr = if (isBwOnly) "Peso Corporal" else StrArmFormulas.formatKg(mainRx.endLoadKg)
         val rirTxt = "RIR ${if (mainRx.rirTarget % 1.0 == 0.0) mainRx.rirTarget.toInt() else mainRx.rirTarget}"
         val endRestSec = getExerciseRestSeconds(migrated, "cardio")
+        val enabledEx = ExerciseToggle.sanitize(sa.enabledExercises)
         val endExercise = { id: String, cycleVariant: Int ->
             buildPreferredEnduranceExercise(
                 id = id,
                 cycleVariant = cycleVariant,
                 pref = sa.endurancePref,
+                enabledEx = enabledEx,
                 hasDumbbells = eq.dumbbells,
                 allowsShortCarries = proto.allowsShortCarries,
                 allowsSuitcaseCarry = proto.allowsSuitcaseCarry,
@@ -304,11 +318,11 @@ object WorkoutEngine {
                 WorkoutExercise(
                     "ex_pull",
                     when {
-                        canUseUnilateralS && eq.dumbbells -> "Remada Unilateral One-Arm (tronco travado)"
-                        eq.pullupBar -> "Barra Fixa Pronada (Streetlifting)"
-                        eq.dumbbells -> "Remada Curvada Pesada (Halteres)"
-                        eq.bands -> "Remada com Elástico Pesado"
-                        else -> "Remada Invertida Controlada"
+                        canUseUnilateralS && eq.dumbbells && "row" in enabledEx -> "Remada Unilateral One-Arm (tronco travado)"
+                        eq.pullupBar && "pullup" in enabledEx -> "Barra Fixa Pronada (Streetlifting)"
+                        eq.dumbbells && "row" in enabledEx -> "Remada Curvada Pesada (Halteres)"
+                        eq.bands && "row" in enabledEx -> "Remada com Elástico Pesado"
+                        else -> "Remada Invertida / Ponte Dorsal"
                     },
                     "${mainRx.strSets}×${mainRx.strRepsLabel} @ $strLoadStr · $strProtocolNote",
                     "FORÇA · Puxada Estrita ($rirTxt)",
@@ -378,6 +392,7 @@ object WorkoutEngine {
         id: String,
         cycleVariant: Int,
         pref: EndurancePreference,
+        enabledEx: Set<String>,
         hasDumbbells: Boolean,
         allowsShortCarries: Boolean,
         allowsSuitcaseCarry: Boolean,
@@ -393,7 +408,15 @@ object WorkoutEngine {
         val reps = (12 + (sec - 30) / 5).coerceIn(12, 22)
         val useCarryLoad = if (isBwOnly) "Peso Corporal" else endLoadStr
 
-        return when (pref) {
+        // Safe fallback when user disabled the preferred exercise in multi-select toggles
+        val effectivePref = when {
+            pref == EndurancePreference.RUNNING && "run" !in enabledEx -> EndurancePreference.CALISTHENICS
+            pref == EndurancePreference.ISOMETRIC && "plank" !in enabledEx -> EndurancePreference.CALISTHENICS
+            pref == EndurancePreference.CARRY && "carry" !in enabledEx -> EndurancePreference.CALISTHENICS
+            else -> pref
+        }
+
+        return when (effectivePref) {
             EndurancePreference.CARRY -> {
                 val title = when {
                     cycleVariant == 2 && allowsSuitcaseCarry && hasDumbbells -> "Suitcase Carry (tronco travado)"
@@ -458,15 +481,21 @@ object WorkoutEngine {
                 )
             }
             EndurancePreference.CALISTHENICS -> {
-                val title = when (cycleVariant) {
-                    0 -> "Flexão Inclinada + Agachamento Cadenciado"
-                    1 -> "Afundo Alternado + Escalador Controlado"
-                    else -> "Circuito Calistênico Limpo (sem falha)"
+                val title = when {
+                    cycleVariant == 2 -> "Circuito Leve Especificado"
+                    "jumping_jack" in enabledEx && "squat" in enabledEx -> "Polichinelo + Agachamento Cadenciado"
+                    "lunge" in enabledEx -> "Afundo Alternado + Controle de Tronco"
+                    else -> "Circuito Leve Especificado"
+                }
+                val detailText = if (title == "Circuito Leve Especificado") {
+                    CONCRETE_CIRCUIT_SPEC
+                } else {
+                    "${sets}×${sec}s ritmo contínuo · RIR ≥ 2"
                 }
                 WorkoutExercise(
                     id = id,
                     title = title,
-                    detail = "${sets}×${sec}s ritmo contínuo · RIR ≥ 2",
+                    detail = detailText,
                     focus = "RESISTÊNCIA · Calistenia Limpa (sem acrobacia)",
                     equipmentTag = "Peso Corporal",
                     restSec = restSec
@@ -478,7 +507,14 @@ object WorkoutEngine {
     fun calculateHunterBossDamage(state: PlayerGameState): Int {
         val eff = getEffectiveStats(state)
         val power = getCombatPower(state)
-        return max(120, (140 + power * 2.4 + eff.forStat * 4 + eff.agi * 2.5 + state.level * 14).roundToInt())
+        val build = ClassRuneSystem.computeActiveBuildBonuses(state)
+        val companion = if (state.strArm.shadowAidActive) {
+            state.shadows.firstOrNull { it.equipped && it.id == state.strArm.activeCompanionShadowId }
+                ?: state.shadows.firstOrNull { it.equipped }
+        } else null
+        val aidPct = ClassRuneSystem.getShadowAidBonusPct(companion)
+        val base = 140 + power * 2.4 + eff.forStat * 4 + eff.agi * 2.5 + state.level * 14
+        return max(120, (base * (1.0 + (build.bossDmgPct + aidPct) / 100.0)).roundToInt())
     }
 
     fun getDailyBossAttackLimit(state: PlayerGameState, dateStr: String): Pair<Int, Int> {

@@ -18,14 +18,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PersonRemove
 import androidx.compose.material.icons.filled.SportsMma
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -67,6 +70,7 @@ import com.example.data.BrasiliaTime
 import com.example.data.ChallengeDoc
 import com.example.data.GameCatalog
 import com.example.data.HunterCard
+import com.example.data.NpcHunters
 import com.example.data.PlayerGameState
 import com.example.data.RaidContributionDoc
 import com.example.data.RaidDoc
@@ -112,6 +116,7 @@ fun GuildScreen(
     var roomInput by remember(raidRoom) { mutableStateOf(raidRoom) }
     var showOnlyFriends by remember { mutableStateOf(false) }
     var challengeTarget by remember { mutableStateOf<HunterCard?>(null) }
+    var visitedHunter by remember { mutableStateOf<Pair<HunterCard, Int>?>(null) }
 
     val bossIndex = raid?.bossIndex?.toInt() ?: 0
     val trialOptions = WorkoutEngine.buildBossTrialOptions(state, bossIndex, todayBr)
@@ -120,12 +125,24 @@ fun GuildScreen(
     val trialUnlocked = WorkoutEngine.isBossTrialUnlocked(state, todayBr)
     val (usedAttacks, limitAttacks) = WorkoutEngine.getDailyBossAttackLimit(state, todayBr)
     val projectedDamage = WorkoutEngine.calculateHunterBossDamage(state)
+    val myPower = remember(state) { WorkoutEngine.getCombatPower(state).toLong() }
 
-    val displayedHunters = remember(hunters, state.friendUids, showOnlyFriends) {
+    val rankedHunters = remember(hunters) { NpcHunters.mergeAndRank(hunters) }
+    val rankByUid = remember(rankedHunters) {
+        rankedHunters.mapIndexed { idx, card -> card.uid.ifBlank { card.id } to (idx + 1) }.toMap()
+    }
+    val myRankIndex = remember(rankedHunters, currentUserId) {
+        rankedHunters.indexOfFirst { it.uid == currentUserId }
+    }
+    val aboveHunter = if (myRankIndex > 0) rankedHunters.getOrNull(myRankIndex - 1) else null
+
+    val displayedHunters = remember(rankedHunters, state.friendUids, showOnlyFriends, currentUserId) {
         if (showOnlyFriends) {
-            hunters.filter { it.uid == currentUserId || state.friendUids.contains(it.uid) }
+            rankedHunters.filter {
+                it.uid == currentUserId || NpcHunters.isNpc(it.uid) || state.friendUids.contains(it.uid)
+            }
         } else {
-            hunters
+            rankedHunters
         }
     }
 
@@ -181,6 +198,26 @@ fun GuildScreen(
         )
     }
 
+    if (visitedHunter != null) {
+        val (target, rankPos) = visitedHunter!!
+        val targetIsMe = target.uid == currentUserId
+        val targetIsFriend = state.friendUids.contains(target.uid)
+        HunterProfileDialog(
+            hunter = target,
+            rankPosition = rankPos,
+            myPower = myPower,
+            isMe = targetIsMe,
+            isFriend = targetIsFriend,
+            onDismiss = { visitedHunter = null },
+            onToggleFriend = { uid -> onToggleFriend(uid) },
+            onOpenChallenge = { hunter -> challengeTarget = hunter },
+            onCopyCode = { code ->
+                clipboard.setText(AnnotatedString(code))
+                onShowToast("Código $code copiado!")
+            }
+        )
+    }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
@@ -206,7 +243,7 @@ fun GuildScreen(
                         )
                     }
                     Text(
-                        text = "${hunters.size} caçador(es)",
+                        text = "${hunters.size} real(is) + ${NpcHunters.ALL_CARDS.size} NPCs",
                         fontFamily = JetBrainsMonoFontFamily,
                         fontSize = 11.sp,
                         color = sys.textMuted
@@ -525,7 +562,7 @@ fun GuildScreen(
             }
         }
 
-        // 3. LIVE FRIENDS & HUNTERS USING THE APP
+        // 3. COMPETITIVE RANKING, OFFICIAL NPC ALLIES & SYNCED FRIENDS
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -533,7 +570,7 @@ fun GuildScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "CAÇADORES NO APP",
+                    text = "RANKING & AMIGOS",
                     style = MaterialTheme.typography.titleSmall,
                     color = sys.accent
                 )
@@ -541,7 +578,7 @@ fun GuildScreen(
                     FilterChip(
                         selected = !showOnlyFriends,
                         onClick = { showOnlyFriends = false },
-                        label = { Text("Todos", fontSize = 11.sp) }
+                        label = { Text("Ranking", fontSize = 11.sp) }
                     )
                     FilterChip(
                         selected = showOnlyFriends,
@@ -552,15 +589,87 @@ fun GuildScreen(
             }
         }
 
+        // Motivational Ranking Position Card
+        if (myRankIndex >= 0) {
+            item {
+                val myPos = myRankIndex + 1
+                val isTop = aboveHunter == null
+                val targetPower = aboveHunter?.power ?: myPower
+                val powerGap = (targetPower - myPower).coerceAtLeast(1L)
+                val progressToNext = if (isTop || targetPower <= 0L) 1f else {
+                    (myPower.toFloat() / targetPower.toFloat()).coerceIn(0.05f, 1f)
+                }
+                val accent = if (isTop) sys.gold else sys.accent
+                SystemWindowCard(borderColor = accent.copy(alpha = 0.6f)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = accent.copy(alpha = 0.16f),
+                            border = BorderStroke(1.dp, accent.copy(alpha = 0.7f)),
+                            modifier = Modifier.size(44.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = "#$myPos",
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 15.sp,
+                                    color = accent
+                                )
+                            }
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.EmojiEvents,
+                                    contentDescription = null,
+                                    tint = accent,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = if (isTop) {
+                                        "Você lidera o Ranking da Guilda!"
+                                    } else {
+                                        "Sua posição: #$myPos de ${rankedHunters.size}"
+                                    },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Text(
+                                text = if (isTop) {
+                                    "Mantenha a sequência para defender o topo (#1)!"
+                                } else {
+                                    "Faltam $powerGap de Poder para superar ${aboveHunter!!.name} (#$myRankIndex)."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = sys.textMuted,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    GlowProgressBar(progress = progressToNext, color = accent)
+                }
+            }
+        }
+
         if (displayedHunters.isEmpty()) {
             item {
                 SystemWindowCard {
                     Text(
-                        text = if (showOnlyFriends) {
-                            "Você ainda não adicionou amigos. Toque no ícone '+' em qualquer caçador ou use o código de amigo."
-                        } else {
-                            "Nenhum outro caçador sincronizado ainda. Compartilhe seu código $myFriendCode com seus amigos!"
-                        },
+                        text = "Nenhum caçador encontrado neste filtro. Compartilhe seu código $myFriendCode com seus amigos!",
                         style = MaterialTheme.typography.bodySmall,
                         color = sys.textMuted
                     )
@@ -569,19 +678,55 @@ fun GuildScreen(
         } else {
             items(displayedHunters, key = { it.uid.ifBlank { it.id } }) { hunter ->
                 val isMe = hunter.uid == currentUserId
-                val isFriend = state.friendUids.contains(hunter.uid)
+                val isNpc = NpcHunters.isNpc(hunter.uid)
+                val npcProfile = if (isNpc) NpcHunters.findByUid(hunter.uid) else null
+                val isFriend = state.friendUids.contains(hunter.uid) || isNpc
+                val rankPos = rankByUid[hunter.uid.ifBlank { hunter.id }] ?: 1
+                val medalColor = when (rankPos) {
+                    1 -> Color(0xFFFACC15)
+                    2 -> Color(0xFFE2E8F0)
+                    3 -> Color(0xFFFB923C)
+                    else -> sys.textMuted
+                }
+                val cardBorder = when {
+                    rankPos == 1 -> Color(0xFFFACC15).copy(alpha = 0.78f)
+                    isMe -> sys.accent
+                    isNpc && npcProfile != null -> Color(npcProfile.accentHex).copy(alpha = 0.65f)
+                    isFriend -> sys.success.copy(alpha = 0.7f)
+                    else -> sys.border
+                }
                 SystemWindowCard(
-                    borderColor = when {
-                        isMe -> sys.accent
-                        isFriend -> sys.success.copy(alpha = 0.7f)
-                        else -> sys.border
-                    }
+                    borderColor = cardBorder,
+                    modifier = Modifier
+                        .clickable { visitedHunter = hunter to rankPos }
+                        .testTag("visit_profile_${hunter.uid}")
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
+                        // Ranking Badge (#1, #2, #3...)
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = medalColor.copy(alpha = if (rankPos <= 3) 0.18f else 0.10f),
+                            border = BorderStroke(1.dp, medalColor.copy(alpha = if (rankPos <= 3) 0.75f else 0.35f)),
+                            modifier = Modifier.width(34.dp)
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = "#$rankPos",
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 11.sp,
+                                    color = medalColor,
+                                    maxLines = 1
+                                )
+                            }
+                        }
                         HunterAvatar(
                             photoUrl = hunter.photoUrl,
                             avatarPresetId = hunter.avatarPreset,
@@ -589,40 +734,70 @@ fun GuildScreen(
                             size = 44.dp
                         )
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = hunter.name + when {
-                                    isMe -> " (VOCÊ)"
-                                    isFriend -> " · AMIGO"
-                                    else -> ""
-                                },
-                                style = MaterialTheme.typography.titleMedium,
-                                color = Color.White,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = hunter.name,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                                val tagInfo: Pair<String, Color>? = when {
+                                    isMe -> "VOCÊ" to sys.accent
+                                    isNpc -> "NPC" to Color(npcProfile?.accentHex ?: 0xFF38BDF8L)
+                                    isFriend -> "AMIGO" to sys.success
+                                    else -> null
+                                }
+                                if (tagInfo != null) {
+                                    Surface(
+                                        shape = RoundedCornerShape(5.dp),
+                                        color = tagInfo.second.copy(alpha = 0.16f),
+                                        border = BorderStroke(0.5.dp, tagInfo.second.copy(alpha = 0.6f))
+                                    ) {
+                                        Text(
+                                            text = tagInfo.first,
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 9.sp,
+                                            color = tagInfo.second,
+                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                        )
+                                    }
+                                }
+                            }
                             Text(
                                 text = "${hunter.rank} · Nv.${hunter.level} · Poder ${hunter.power}",
                                 fontFamily = JetBrainsMonoFontFamily,
                                 fontSize = 11.sp,
-                                color = sys.accent
+                                color = if (isNpc && npcProfile != null) Color(npcProfile.accentHex) else sys.accent,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "Seq.: ${hunter.streak}d · Sombras: ${hunter.shadowsCount} · Cód.: ${hunter.friendCode}",
+                                text = if (isNpc && npcProfile != null) {
+                                    "${hunter.hunterClass} · Toque para visitar perfil"
+                                } else {
+                                    "Seq.: ${hunter.streak}d · Sombras: ${hunter.shadowsCount} · Toque p/ perfil"
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = sys.textMuted,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        if (!isMe) {
+                        if (!isMe && !isNpc) {
                             IconButton(
                                 onClick = { onToggleFriend(hunter.uid) },
                                 modifier = Modifier.testTag("toggle_friend_${hunter.uid}")
                             ) {
                                 Icon(
-                                    imageVector = if (isFriend) Icons.Filled.PersonRemove else Icons.Filled.PersonAdd,
-                                    contentDescription = if (isFriend) "Remover amigo" else "Adicionar amigo",
-                                    tint = if (isFriend) sys.danger else sys.success
+                                    imageVector = if (state.friendUids.contains(hunter.uid)) Icons.Filled.PersonRemove else Icons.Filled.PersonAdd,
+                                    contentDescription = if (state.friendUids.contains(hunter.uid)) "Remover amigo" else "Adicionar amigo",
+                                    tint = if (state.friendUids.contains(hunter.uid)) sys.danger else sys.success
                                 )
                             }
                             IconButton(
@@ -633,6 +808,17 @@ fun GuildScreen(
                                     imageVector = Icons.Filled.SportsMma,
                                     contentDescription = "Desafiar ${hunter.name}",
                                     tint = sys.gold
+                                )
+                            }
+                        } else {
+                            IconButton(
+                                onClick = { visitedHunter = hunter to rankPos },
+                                modifier = Modifier.testTag("open_profile_icon_${hunter.uid}")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Visibility,
+                                    contentDescription = "Visitar perfil de ${hunter.name}",
+                                    tint = if (isNpc && npcProfile != null) Color(npcProfile.accentHex) else sys.accent
                                 )
                             }
                         }

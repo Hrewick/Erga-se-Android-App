@@ -19,9 +19,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Castle
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -59,9 +62,13 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.BrasiliaTime
+import com.example.data.ClassRuneSystem
+import com.example.data.ConsumableId
 import com.example.data.GameCatalog
+import com.example.data.LootSource
 import com.example.data.PlayerGameState
 import com.example.data.PortalTemplate
+import com.example.data.StrArmFormulas
 import com.example.data.WorkoutEngine
 import com.example.ui.components.SubTabSegmentedRow
 import com.example.ui.components.SystemHeaderRow
@@ -78,7 +85,9 @@ fun PortalsCastleScreen(
     onTogglePortalCheck: (Int) -> Unit,
     onCompletePortal: () -> Unit,
     onAbandonPortal: () -> Unit,
-    onConquerCastleFloor: () -> Unit
+    onConquerCastleFloor: () -> Unit,
+    onUseConsumable: (ConsumableId) -> Unit,
+    onActivateShadowAid: () -> Unit
 ) {
     var subTab by rememberSaveable { mutableIntStateOf(0) }
     var diffMult by rememberSaveable { mutableDoubleStateOf(1.0) }
@@ -104,10 +113,17 @@ fun PortalsCastleScreen(
                 onEnterPortal = onEnterPortal,
                 onTogglePortalCheck = onTogglePortalCheck,
                 onCompletePortal = onCompletePortal,
-                onAbandonPortal = onAbandonPortal
+                onAbandonPortal = onAbandonPortal,
+                onUseConsumable = onUseConsumable,
+                onActivateShadowAid = onActivateShadowAid
             )
         } else {
-            CastleContent(state = state, onConquerCastleFloor = onConquerCastleFloor)
+            CastleContent(
+                state = state,
+                nowMs = nowMs,
+                onConquerCastleFloor = onConquerCastleFloor,
+                onActivateShadowAid = onActivateShadowAid
+            )
         }
     }
 }
@@ -121,7 +137,9 @@ private fun PortalsContent(
     onEnterPortal: (PortalTemplate, Boolean, Double) -> Unit,
     onTogglePortalCheck: (Int) -> Unit,
     onCompletePortal: () -> Unit,
-    onAbandonPortal: () -> Unit
+    onAbandonPortal: () -> Unit,
+    onUseConsumable: (ConsumableId) -> Unit,
+    onActivateShadowAid: () -> Unit
 ) {
     val sys = LocalSystemColors.current
     val rank = WorkoutEngine.getRank(state.level)
@@ -129,7 +147,7 @@ private fun PortalsContent(
     val cdLabel = when {
         cdRemMs in 1L..59_999L -> "Intervalo: ${ceil(cdRemMs / 1000.0).toInt()}s"
         cdRemMs > 0L -> "Intervalo: ${ceil(cdRemMs / 60000.0).toInt()} min"
-        else -> "Prazo: até 1h"
+        else -> "Pronto · Espera padrão: 1h"
     }
     val active = state.activePortal
     var showIncompleteConfirm by remember { mutableStateOf(false) }
@@ -221,6 +239,14 @@ private fun PortalsContent(
             }
         }
 
+        val equippedCompanion = state.shadows.firstOrNull { it.equipped && it.id == state.strArm.activeCompanionShadowId }
+            ?: state.shadows.firstOrNull { it.equipped }
+        if (equippedCompanion != null && !state.penaltyMode) {
+            item {
+                PortalShadowAidRow(state, nowMs, equippedCompanion, onActivateShadowAid)
+            }
+        }
+
         if (active != null) {
             item {
                 val accentColor = if (active.redPortal) sys.danger else sys.accent
@@ -302,6 +328,124 @@ private fun PortalsContent(
                 }
             }
         } else {
+            if (cdRemMs > 0L) {
+                item {
+                    val todayBr = BrasiliaTime.getDateString(nowMs)
+                    val accelQty = state.consumables[ConsumableId.PORTAL_ACCELERATOR.key] ?: 0
+                    val riftQty = state.consumables[ConsumableId.RIFT_KEY.key] ?: 0
+                    val accelUsed = ClassRuneSystem.getPortalAccelUsesToday(state, todayBr)
+                    val riftUsed = ClassRuneSystem.getRiftKeyUsesToday(state, todayBr)
+                    val accelLeft = (ClassRuneSystem.MAX_PORTAL_ACCEL_USES_PER_DAY - accelUsed).coerceAtLeast(0)
+                    val riftLeft = (ClassRuneSystem.MAX_RIFT_KEY_USES_PER_DAY - riftUsed).coerceAtLeast(0)
+                    val canUseAccel = accelQty > 0 && accelLeft > 0
+                    val canUseRift = riftQty > 0 && riftLeft > 0
+
+                    SystemWindowCard(
+                        borderColor = sys.accent.copy(alpha = 0.75f),
+                        backgroundColor = sys.panelElevated
+                    ) {
+                        SystemHeaderRow(
+                            title = "[INTERVALO DE FENDA ATIVO]",
+                            badge = cdLabel,
+                            badgeColor = sys.gold
+                        )
+                        Text(
+                            text = "Aguarde 1 hora entre portais ou use um consumível da Loja para acelerar ou liberar imediatamente.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = sys.textMuted
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = { onUseConsumable(ConsumableId.PORTAL_ACCELERATOR) },
+                                enabled = canUseAccel,
+                                border = BorderStroke(1.dp, if (canUseAccel) sys.accent else sys.border),
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 52.dp)
+                                    .testTag("use_portal_accelerator_button")
+                            ) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Bolt,
+                                            contentDescription = null,
+                                            tint = if (canUseAccel) sys.accent else sys.textMuted,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Text(
+                                            text = "Acelerador -30m",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (canUseAccel) sys.accent else sys.textMuted,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Text(
+                                        text = "Possui: $accelQty · $accelLeft/${ClassRuneSystem.MAX_PORTAL_ACCEL_USES_PER_DAY}/dia",
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontSize = 9.5.sp,
+                                        color = sys.textMuted,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                            Button(
+                                onClick = { onUseConsumable(ConsumableId.RIFT_KEY) },
+                                enabled = canUseRift,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = sys.purple,
+                                    contentColor = Color.White,
+                                    disabledContainerColor = sys.backgroundBottom.copy(alpha = 0.65f),
+                                    disabledContentColor = sys.textMuted
+                                ),
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 52.dp)
+                                    .testTag("use_rift_key_button")
+                            ) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.VpnKey,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Text(
+                                            text = "Chave · Abrir Já",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Text(
+                                        text = "Possui: $riftQty · $riftLeft/${ClassRuneSystem.MAX_RIFT_KEY_USES_PER_DAY}/dia",
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontSize = 9.5.sp,
+                                        color = if (canUseRift) Color.White.copy(alpha = 0.85f) else sys.textMuted,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             item {
                 SystemWindowCard {
                     Text(
@@ -338,12 +482,20 @@ private fun PortalsContent(
                 }
             }
 
+            val rankIdx = StrArmFormulas.rankIdxFromLevel(state.level)
+            val build = ClassRuneSystem.computeActiveBuildBonuses(state)
+            val intQuestGold = StrArmFormulas.computeStatusModifiers(state).intQuestGoldBonus
+            val blueGold = (((80 * diffMult).toInt() + intQuestGold) * (1.0 + build.goldPct / 100.0)).toInt()
+            val redGold = (((140 * diffMult).toInt() + intQuestGold) * (1.0 + build.goldPct / 100.0)).toInt()
+            val blueOdds = ClassRuneSystem.formatDropSummary(LootSource.BLUE_PORTAL, rankIdx, dropBonusPct = build.dropPct)
+            val redOdds = ClassRuneSystem.formatDropSummary(LootSource.RED_PORTAL, rankIdx, dropBonusPct = build.dropPct)
+
             listOf(GameCatalog.PORTAL_TEMPLATES[idx1], GameCatalog.PORTAL_TEMPLATES[idx2]).forEachIndexed { idx, tpl ->
                 item {
                     PortalCard(
                         title = "${tpl.title} (${rank.name})",
                         boss = tpl.boss,
-                        desc = tpl.desc,
+                        desc = "${tpl.desc}\nRecompensa: +$blueGold G · $blueOdds",
                         isRed = false,
                         enabled = cdRemMs <= 0L,
                         onEnter = { onEnterPortal(tpl, false, diffMult) },
@@ -357,7 +509,7 @@ private fun PortalsContent(
                 PortalCard(
                     title = "${redTpl.title} [${rank.name}]",
                     boss = redTpl.boss,
-                    desc = "${redTpl.desc} Concede bônus de atributo e chance alta de Sombra +1 ataque Boss.",
+                    desc = "${redTpl.desc} +1 ataque Boss.\nRecompensa: +$redGold G · $redOdds",
                     isRed = true,
                     enabled = cdRemMs <= 0L,
                     onEnter = { onEnterPortal(redTpl, true, diffMult) },
@@ -419,7 +571,9 @@ private fun PortalCard(
 @Composable
 private fun CastleContent(
     state: PlayerGameState,
-    onConquerCastleFloor: () -> Unit
+    nowMs: Long,
+    onConquerCastleFloor: () -> Unit,
+    onActivateShadowAid: () -> Unit
 ) {
     val sys = LocalSystemColors.current
     val floor = state.castleFloor
@@ -478,9 +632,19 @@ private fun CastleContent(
                         Text("Desafio: $bossLabel", style = MaterialTheme.typography.titleMedium, color = Color.White)
                     }
                     Spacer(Modifier.height(4.dp))
+                    val rankIdx = StrArmFormulas.rankIdxFromLevel(state.level)
+                    val build = ClassRuneSystem.computeActiveBuildBonuses(state)
+                    val castleGold = ((150 + floor * 8 + StrArmFormulas.computeStatusModifiers(state).intQuestGoldBonus) * (1.0 + build.goldPct / 100.0)).toInt()
+                    val castleOdds = ClassRuneSystem.formatDropSummary(LootSource.CASTLE, rankIdx, castleFloor = floor, dropBonusPct = build.dropPct)
                     Text(
-                        text = "Protocolo extremo: +${10 + floor}% de volume sobre o treino diário.",
+                        text = "Protocolo extremo: +${10 + floor}% de volume · Recompensa: +$castleGold G",
                         style = MaterialTheme.typography.bodySmall,
+                        color = sys.gold
+                    )
+                    Text(
+                        text = castleOdds,
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontSize = 10.5.sp,
                         color = sys.textMuted
                     )
                     Spacer(Modifier.height(12.dp))
@@ -498,6 +662,81 @@ private fun CastleContent(
                         )
                     }
                 }
+            }
+        }
+        val castleCompanion = state.shadows.firstOrNull { it.equipped && it.id == state.strArm.activeCompanionShadowId }
+            ?: state.shadows.firstOrNull { it.equipped }
+        if (state.keyCastle && castleCompanion != null && !state.penaltyMode) {
+            item {
+                PortalShadowAidRow(state, nowMs, castleCompanion, onActivateShadowAid)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PortalShadowAidRow(
+    state: PlayerGameState,
+    nowMs: Long,
+    companion: com.example.data.ShadowUnit,
+    onActivateShadowAid: () -> Unit
+) {
+    val sys = LocalSystemColors.current
+    val todayBr = BrasiliaTime.getDateString(nowMs)
+    val meta = GameCatalog.findShadowMeta(companion.id)
+    val manaUnlocked = ClassRuneSystem.isManaUnlocked(state)
+    val curMana = ClassRuneSystem.getEffectiveCurrentMana(state, nowMs)
+    val usesToday = ClassRuneSystem.getShadowUsesToday(state, todayBr)
+    val maxUses = ClassRuneSystem.getMaxShadowUsesPerDay(state)
+    val aidActive = state.strArm.shadowAidActive
+    val bonusPct = ClassRuneSystem.getShadowAidBonusPct(companion).toInt()
+    SystemWindowCard(borderColor = if (aidActive) Color(0xFFC084FC) else sys.purple.copy(alpha = 0.55f)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Filled.AutoAwesome,
+                contentDescription = null,
+                tint = if (aidActive) Color(0xFFC084FC) else sys.purple,
+                modifier = Modifier.size(20.dp)
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "${meta?.name ?: "Sombra"} (Nv.${companion.lvl}) · Companheira",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = if (aidActive) {
+                        "Ativa! +$bonusPct% XP e +60% XP p/ ela ao concluir."
+                    } else {
+                        (if (manaUnlocked) "Mana $curMana · Custo ${ClassRuneSystem.SHADOW_USE_MANA_COST}" else "Grátis ($usesToday/$maxUses hoje)") +
+                            " · +$bonusPct% XP"
+                    },
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontSize = 10.sp,
+                    color = Color(0xFFD8B4FE),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            OutlinedButton(
+                onClick = onActivateShadowAid,
+                enabled = !aidActive && usesToday < maxUses && (!manaUnlocked || curMana >= ClassRuneSystem.SHADOW_USE_MANA_COST),
+                border = BorderStroke(1.dp, if (aidActive) sys.success else Color(0xFFC084FC)),
+                modifier = Modifier.height(48.dp)
+            ) {
+                Text(
+                    text = if (aidActive) "Ativa" else "Invocar",
+                    color = if (aidActive) sys.success else Color(0xFFC084FC),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
             }
         }
     }

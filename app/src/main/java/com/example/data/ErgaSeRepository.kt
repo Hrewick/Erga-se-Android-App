@@ -433,7 +433,14 @@ class ErgaSeRepository(private val db: FirebaseFirestore) {
             ?: listOf(false, false, false, false)
         val consumablesRaw = (data["consumables"] as? Map<*, *>)?.entries?.associate { (k, v) ->
             (k as? String ?: "") to ((v as? Number)?.toInt() ?: 0).coerceAtLeast(0)
-        } ?: mapOf("potion" to 0, "purified_water" to 0, "mana_stone" to 0, "crystal_shard" to 0)
+        } ?: mapOf(
+            "potion" to 0,
+            "purified_water" to 0,
+            "mana_stone" to 0,
+            "crystal_shard" to 0,
+            "portal_accelerator" to 0,
+            "rift_key" to 0
+        )
         val shadowsRaw = (data["shadows"] as? List<*>)?.mapNotNull { entry ->
             (entry as? Map<*, *>)?.let { ShadowUnit.fromRawMap(it) }
         } ?: emptyList()

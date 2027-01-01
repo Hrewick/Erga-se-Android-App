@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.FitnessCenter
 import androidx.compose.material.icons.filled.Refresh
@@ -49,6 +50,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.BrasiliaTime
+import com.example.data.ClassRuneSystem
+import com.example.data.GameCatalog
+import com.example.data.LootSource
 import com.example.data.PlayerGameState
 import com.example.data.StrArmFormulas
 import com.example.data.WorkoutEngine
@@ -71,7 +75,9 @@ fun DailyScreen(
     onCancelRest: () -> Unit,
     onClaimDaily: () -> Unit,
     onTriggerPenalty: () -> Unit,
-    onCompletePenalty: () -> Unit
+    onTogglePenaltyCheck: (Int) -> Unit,
+    onCompletePenalty: () -> Unit,
+    onActivateShadowAid: () -> Unit
 ) {
     val sys = LocalSystemColors.current
     val todayBr = BrasiliaTime.getDateString(nowMs)
@@ -83,7 +89,46 @@ fun DailyScreen(
     val workout = WorkoutEngine.generateDailyWorkout(state, todayBr)
     val eqSummary = WorkoutEngine.getActiveEquipmentSummary(state)
     val potionsOwned = state.consumables["potion"] ?: 0
+    val mods = StrArmFormulas.computeStatusModifiers(state)
+    val aidCompanion = if (state.strArm.shadowAidActive) {
+        state.shadows.firstOrNull { it.equipped && it.id == state.strArm.activeCompanionShadowId }
+            ?: state.shadows.firstOrNull { it.equipped }
+    } else null
+    val aidBonusPct = ClassRuneSystem.getShadowAidBonusPct(aidCompanion)
+    val computedDailyXp = kotlin.math.round(250.0 * (1.0 + (mods.intPerXpBonusPct + aidBonusPct) / 100.0)).toInt()
+    val allDailyChecked = state.dailyChecks.all { it }
     var showPenaltyConfirm by remember { mutableStateOf(false) }
+    var showIncompleteDailyConfirm by remember { mutableStateOf(false) }
+
+    if (showIncompleteDailyConfirm) {
+        val checkedCount = state.dailyChecks.count { it }
+        AlertDialog(
+            onDismissRequest = { showIncompleteDailyConfirm = false },
+            containerColor = sys.panelElevated,
+            title = { Text("Exercícios pendentes", color = Color.White) },
+            text = {
+                Text(
+                    "Você marcou $checkedCount de ${state.dailyChecks.size} exercícios da Missão Diária. Deseja concluir mesmo assim?",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = sys.textPrimary
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showIncompleteDailyConfirm = false
+                        onClaimDaily()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = sys.accent, contentColor = Color(0xFF04111F))
+                ) { Text("Concluir") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showIncompleteDailyConfirm = false }) {
+                    Text("Voltar", color = sys.accent)
+                }
+            }
+        )
+    }
 
     if (showPenaltyConfirm) {
         AlertDialog(
@@ -151,6 +196,18 @@ fun DailyScreen(
         if (state.penaltyMode) {
             item {
                 val penaltyPlan = StrArmFormulas.buildPenaltyPlan(state)
+                val rankIdx = StrArmFormulas.rankIdxFromLevel(state.level)
+                val build = ClassRuneSystem.computeActiveBuildBonuses(state)
+                val checks = List(3) { state.strArm.penaltyChecks.getOrElse(it) { false } }
+                val allDone = checks.all { it }
+                val doneCount = checks.count { it }
+                val penaltyGold = 45 + rankIdx * 12 + StrArmFormulas.computeStatusModifiers(state).intQuestGoldBonus
+                val dropOdds = ClassRuneSystem.formatDropSummary(LootSource.PENALTY, rankIdx, dropBonusPct = build.dropPct)
+                val blocks = listOf(
+                    penaltyPlan.locomotionTitle to penaltyPlan.locomotionDetail,
+                    "2. Calistenia de resistência limpa" to penaltyPlan.calisthenicsBlock,
+                    penaltyPlan.trunkTitle to penaltyPlan.trunkBlock
+                )
                 SystemWindowCard(
                     borderColor = sys.danger,
                     backgroundColor = sys.panel
@@ -173,40 +230,62 @@ fun DailyScreen(
                     }
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = "Loja, promoções, alocação pendente e bônus de XP ficam pausados até concluir os 3 blocos (pontos consolidados preservados)." +
-                            if (penaltyPlan.triggersNextSessionRecovery) " Ao concluir: recuperação 24h ativa." else "",
+                        text = "Marque os 3 blocos concluídos ($doneCount/3) para sair. Recompensa: +90 XP, +$penaltyGold G · $dropOdds",
                         style = MaterialTheme.typography.bodySmall,
                         color = Color(0xFFFECACA)
                     )
                     Spacer(Modifier.height(10.dp))
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = sys.backgroundBottom,
-                        border = BorderStroke(1.dp, sys.danger.copy(alpha = 0.55f)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(12.dp)) {
-                            Text(penaltyPlan.locomotionTitle, style = MaterialTheme.typography.titleMedium, color = Color.White)
-                            Text(penaltyPlan.locomotionDetail, style = MaterialTheme.typography.bodySmall, color = sys.textMuted)
-                            Spacer(Modifier.height(6.dp))
-                            Text("2. Calistenia de resistência limpa", style = MaterialTheme.typography.titleMedium, color = Color.White)
-                            Text(penaltyPlan.calisthenicsBlock, style = MaterialTheme.typography.bodySmall, color = sys.textMuted)
-                            Spacer(Modifier.height(6.dp))
-                            Text(penaltyPlan.trunkTitle, style = MaterialTheme.typography.titleMedium, color = Color.White)
-                            Text(penaltyPlan.trunkBlock, style = MaterialTheme.typography.bodySmall, color = sys.textMuted)
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        blocks.forEachIndexed { idx, (title, detail) ->
+                            val isDone = checks[idx]
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (isDone) sys.success.copy(alpha = 0.14f) else sys.backgroundBottom,
+                                border = BorderStroke(1.dp, if (isDone) sys.success else sys.danger.copy(alpha = 0.55f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .clickable { onTogglePenaltyCheck(idx) }
+                                    .testTag("penalty_block_$idx")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (isDone) Icons.Filled.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
+                                        contentDescription = if (isDone) "Concluído" else "Pendente",
+                                        tint = if (isDone) sys.success else sys.danger,
+                                        modifier = Modifier.size(24.dp)
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(title, style = MaterialTheme.typography.titleMedium, color = Color.White)
+                                        Text(detail, style = MaterialTheme.typography.bodySmall, color = sys.textMuted)
+                                    }
+                                }
+                            }
                         }
                     }
                     Spacer(Modifier.height(12.dp))
                     Button(
                         onClick = onCompletePenalty,
-                        colors = ButtonDefaults.buttonColors(containerColor = sys.danger),
+                        enabled = allDone,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = sys.danger,
+                            disabledContainerColor = sys.danger.copy(alpha = 0.25f),
+                            disabledContentColor = sys.textMuted
+                        ),
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(48.dp)
                             .testTag("complete_penalty_button")
                     ) {
-                        Text("Concluir Punição e Sair da Zona", color = Color.White)
+                        Text(
+                            text = if (allDone) "Concluir Punição e Sair da Zona" else "Conclua os 3 blocos ($doneCount/3)",
+                            color = if (allDone) Color.White else sys.textMuted
+                        )
                     }
                 }
             }
@@ -282,7 +361,7 @@ fun DailyScreen(
                                 color = sys.textPrimary
                             )
                             Text(
-                                text = "Equip.: $eqSummary",
+                                text = "Equip.: $eqSummary · Sem drop de itens na Diária",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = sys.textMuted
                             )
@@ -304,6 +383,71 @@ fun DailyScreen(
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Active Companion Shadow summon bar during training
+        val equippedCompanion = state.shadows.firstOrNull { it.equipped && it.id == state.strArm.activeCompanionShadowId }
+            ?: state.shadows.firstOrNull { it.equipped }
+        if (equippedCompanion != null && !state.penaltyMode && !state.dailyCompleted) {
+            item {
+                val meta = GameCatalog.findShadowMeta(equippedCompanion.id)
+                val manaUnlocked = ClassRuneSystem.isManaUnlocked(state)
+                val curMana = ClassRuneSystem.getEffectiveCurrentMana(state, nowMs)
+                val usesToday = ClassRuneSystem.getShadowUsesToday(state, todayBr)
+                val maxUses = ClassRuneSystem.getMaxShadowUsesPerDay(state)
+                val aidActive = state.strArm.shadowAidActive
+                val bonusPct = ClassRuneSystem.getShadowAidBonusPct(equippedCompanion).toInt()
+                SystemWindowCard(borderColor = if (aidActive) Color(0xFFC084FC) else sys.purple.copy(alpha = 0.55f)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.AutoAwesome,
+                            contentDescription = null,
+                            tint = if (aidActive) Color(0xFFC084FC) else sys.purple,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "${meta?.name ?: "Sombra"} (Nv.${equippedCompanion.lvl}) · Companheira",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = if (aidActive) {
+                                    "Ativa! +$bonusPct% XP e +60% XP p/ ela ao concluir."
+                                } else {
+                                    (if (manaUnlocked) "Mana $curMana · Custo ${ClassRuneSystem.SHADOW_USE_MANA_COST}" else "Grátis ($usesToday/$maxUses hoje)") +
+                                        " · +$bonusPct% XP"
+                                },
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 10.sp,
+                                color = Color(0xFFD8B4FE),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = onActivateShadowAid,
+                            enabled = !aidActive && usesToday < maxUses && (!manaUnlocked || curMana >= ClassRuneSystem.SHADOW_USE_MANA_COST),
+                            border = BorderStroke(1.dp, if (aidActive) sys.success else Color(0xFFC084FC)),
+                            modifier = Modifier.height(48.dp).testTag("daily_shadow_aid_button")
+                        ) {
+                            Text(
+                                text = if (aidActive) "Ativa" else "Invocar",
+                                color = if (aidActive) sys.success else Color(0xFFC084FC),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
                         }
                     }
                 }
@@ -434,7 +578,13 @@ fun DailyScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Button(
-                    onClick = onClaimDaily,
+                    onClick = {
+                        if (allDailyChecked) {
+                            onClaimDaily()
+                        } else {
+                            showIncompleteDailyConfirm = true
+                        }
+                    },
                     enabled = !state.dailyCompleted && !state.penaltyMode,
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(
@@ -452,7 +602,7 @@ fun DailyScreen(
                         text = when {
                             state.dailyCompleted -> "Missão Concluída"
                             state.penaltyMode -> "Bloqueado na Penalidade"
-                            else -> "Concluir Missão (+250 XP)"
+                            else -> "Concluir Missão (+$computedDailyXp XP)"
                         },
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,

@@ -78,8 +78,10 @@ import com.example.notifications.WorkoutReminderManager
 import com.example.ui.util.AvatarImageUtils
 import kotlinx.coroutines.launch
 import com.example.R
+import com.example.data.CONCRETE_CIRCUIT_SPEC
 import com.example.data.EndurancePreference
 import com.example.data.EquipmentConfig
+import com.example.data.ExerciseToggle
 import com.example.data.GameCatalog
 import com.example.data.LocomotionPreference
 import com.example.data.PlayerGameState
@@ -103,7 +105,7 @@ fun AccountScreen(
     onUpdatePhoto: (String) -> Unit,
     onResetPhoto: () -> Unit,
     onSelectAvatarPreset: (String) -> Unit,
-    onUpdateEquipment: (EquipmentConfig, Int, EndurancePreference, LocomotionPreference) -> Unit,
+    onUpdateEquipment: (EquipmentConfig, Int, EndurancePreference, LocomotionPreference, Set<String>) -> Unit,
     onSetMusicEnabled: (Boolean) -> Unit,
     onSetMusicVolume: (Float) -> Unit,
     onPersistMusicVolume: (Float) -> Unit,
@@ -129,6 +131,7 @@ fun AccountScreen(
     var dbKg by remember(state.dumbbellKg) { mutableFloatStateOf(state.dumbbellKg.toFloat()) }
     var endPref by remember(state.strArm.endurancePref) { mutableStateOf(state.strArm.endurancePref) }
     var locoPref by remember(state.strArm.locomotionPref) { mutableStateOf(state.strArm.locomotionPref) }
+    var enabledEx by remember(state.strArm.enabledExercises) { mutableStateOf(ExerciseToggle.sanitize(state.strArm.enabledExercises)) }
     var isProcessingPhoto by remember { mutableStateOf(false) }
     var showResetDialog by remember { mutableStateOf(false) }
 
@@ -595,8 +598,79 @@ fun AccountScreen(
                             }
                         }
                         Spacer(Modifier.height(12.dp))
+                        Text(
+                            text = "Exercícios Ativos (múltipla escolha — deixe de fora o que não quiser)",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Bold,
+                            color = sys.success
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        ExerciseToggle.entries.chunked(3).forEach { rowItems ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 3.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                rowItems.forEach { ex ->
+                                    val selected = ex.key in enabledEx
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(
+                                                if (selected) sys.success.copy(alpha = 0.2f)
+                                                else sys.backgroundBottom.copy(alpha = 0.7f)
+                                            )
+                                            .border(
+                                                width = if (selected) 1.5.dp else 1.dp,
+                                                color = if (selected) sys.success else sys.border,
+                                                shape = RoundedCornerShape(10.dp)
+                                            )
+                                            .clickable {
+                                                enabledEx = if (selected && enabledEx.size > 1) {
+                                                    enabledEx - ex.key
+                                                } else if (!selected) {
+                                                    enabledEx + ex.key
+                                                } else enabledEx
+                                            }
+                                            .heightIn(min = 48.dp)
+                                            .padding(horizontal = 6.dp, vertical = 10.dp)
+                                            .testTag("ex_toggle_${ex.key}"),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = ex.label,
+                                            color = if (selected) Color.White else sys.textMuted,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontSize = 10.5.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                                repeat(3 - rowItems.size) { Spacer(Modifier.weight(1f)) }
+                            }
+                        }
+                        if (locoPref == LocomotionPreference.CIRCUIT) {
+                            Spacer(Modifier.height(8.dp))
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = sys.purple.copy(alpha = 0.12f),
+                                border = BorderStroke(1.dp, sys.purple.copy(alpha = 0.5f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = "Circuito Leve: $CONCRETE_CIRCUIT_SPEC",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color.White,
+                                    modifier = Modifier.padding(10.dp)
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(12.dp))
                         Button(
-                            onClick = { onUpdateEquipment(eq, dbKg.toInt(), endPref, locoPref) },
+                            onClick = { onUpdateEquipment(eq, dbKg.toInt(), endPref, locoPref, enabledEx) },
                             colors = ButtonDefaults.buttonColors(containerColor = sys.accent, contentColor = Color(0xFF04111F)),
                             modifier = Modifier
                                 .fillMaxWidth()

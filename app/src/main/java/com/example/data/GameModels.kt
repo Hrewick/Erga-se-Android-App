@@ -32,7 +32,9 @@ enum class ConsumableId {
     POTION,
     PURIFIED_WATER,
     MANA_STONE,
-    CRYSTAL_SHARD;
+    CRYSTAL_SHARD,
+    PORTAL_ACCELERATOR,
+    RIFT_KEY;
 
     val key: String
         get() = name.lowercase()
@@ -96,26 +98,82 @@ data class StrArmTrainingState(
         "squat" to 60.0,
         "hinge" to 70.0,
         "accessory" to 12.0
-    )
+    ),
+    val enabledExercises: Set<String> = ExerciseToggle.DEFAULT_KEYS,
+    val penaltyChecks: List<Boolean> = listOf(false, false, false),
+    val unlockedClasses: List<String> = emptyList(),
+    val activeNormalClass: String? = null,
+    val activeHiddenClass: String? = null,
+    val hiddenClassUnlocked: Boolean = false,
+    val hiddenClassCompleted: Boolean = false,
+    val hiddenClassSuggestedId: String? = null,
+    val pendingClassTrialPenalty: Boolean = false,
+    val classTrialCooldownUntilMs: Long = 0L,
+    val activeClassTrial: ActiveClassTrial? = null,
+    val ownedRunes: List<String> = emptyList(),
+    val equippedRunes: List<String> = emptyList(),
+    // Mana extra attribute (unlocked with Necromante / Monarca das Sombras)
+    val manaStat: Int = 0,
+    val manaCurrent: Int = 0,
+    val manaLastRegenMs: Long = 0L,
+    val monarchEvolved: Boolean = false,
+    // Shadow companion & balanced daily use tracking
+    val activeCompanionShadowId: String? = null,
+    val shadowAidActive: Boolean = false,
+    val shadowUsesDateBr: String = "",
+    val shadowUsesToday: Int = 0,
+    // Daily limits for portal cooldown consumables
+    val portalAccelUsesDateBr: String = "",
+    val portalAccelUsesToday: Int = 0,
+    val riftKeyUsesToday: Int = 0
 ) {
-    fun toMap(): Map<String, Any> = mapOf(
-        "schemaVersion" to schemaVersion.toLong(),
-        "bodyWeightKg" to bodyWeightKg.coerceIn(35.0, 220.0),
-        "mesoWeek" to mesoWeek.coerceIn(1, 4).toLong(),
-        "sessionsInWeek" to sessionsInWeek.coerceIn(0, 6).toLong(),
-        "rpeTarget" to rpeTarget.coerceIn(6.5, 9.0),
-        "fatigueAccum" to fatigueAccum.coerceIn(0.0, 100.0),
-        "enduranceBonusMeters" to enduranceBonusMeters.coerceIn(0, 60).toLong(),
-        "enduranceBonusSec" to enduranceBonusSec.coerceIn(0, 45).toLong(),
-        "penaltySeverity" to penaltySeverity.key,
-        "endurancePref" to endurancePref.key,
-        "locomotionPref" to locomotionPref.key,
-        "nextSessionRecovery" to nextSessionRecovery,
-        "recoveryUntilMs" to recoveryUntilMs.coerceAtLeast(0L),
-        "heldXpBonus" to heldXpBonus.coerceAtLeast(0).toLong(),
-        "heldPoints" to heldPoints.coerceAtLeast(0).toLong(),
-        "anchorLoads" to anchorLoads.mapValues { it.value.coerceIn(0.0, 500.0) }
-    )
+    fun toMap(): Map<String, Any> {
+        val base = mutableMapOf<String, Any>(
+            "schemaVersion" to schemaVersion.toLong(),
+            "bodyWeightKg" to bodyWeightKg.coerceIn(35.0, 220.0),
+            "mesoWeek" to mesoWeek.coerceIn(1, 4).toLong(),
+            "sessionsInWeek" to sessionsInWeek.coerceIn(0, 6).toLong(),
+            "rpeTarget" to rpeTarget.coerceIn(6.5, 9.0),
+            "fatigueAccum" to fatigueAccum.coerceIn(0.0, 100.0),
+            "enduranceBonusMeters" to enduranceBonusMeters.coerceIn(0, 60).toLong(),
+            "enduranceBonusSec" to enduranceBonusSec.coerceIn(0, 45).toLong(),
+            "penaltySeverity" to penaltySeverity.key,
+            "endurancePref" to endurancePref.key,
+            "locomotionPref" to locomotionPref.key,
+            "nextSessionRecovery" to nextSessionRecovery,
+            "recoveryUntilMs" to recoveryUntilMs.coerceAtLeast(0L),
+            "heldXpBonus" to heldXpBonus.coerceAtLeast(0).toLong(),
+            "heldPoints" to heldPoints.coerceAtLeast(0).toLong(),
+            "anchorLoads" to anchorLoads.mapValues { it.value.coerceIn(0.0, 500.0) },
+            "enabledExercises" to ExerciseToggle.sanitize(enabledExercises).toList(),
+            "penaltyChecks" to List(3) { penaltyChecks.getOrElse(it) { false } },
+            "unlockedClasses" to unlockedClasses.distinct(),
+            "activeNormalClass" to (activeNormalClass ?: ""),
+            "activeHiddenClass" to (activeHiddenClass ?: ""),
+            "hiddenClassUnlocked" to hiddenClassUnlocked,
+            "hiddenClassCompleted" to hiddenClassCompleted,
+            "hiddenClassSuggestedId" to (hiddenClassSuggestedId ?: ""),
+            "pendingClassTrialPenalty" to pendingClassTrialPenalty,
+            "classTrialCooldownUntilMs" to classTrialCooldownUntilMs.coerceAtLeast(0L),
+            "ownedRunes" to ownedRunes.distinct(),
+            "equippedRunes" to equippedRunes.distinct().take(ClassRuneSystem.MAX_EQUIPPED_RUNES),
+            "manaStat" to manaStat.coerceIn(0, 999).toLong(),
+            "manaCurrent" to manaCurrent.coerceIn(0, 9999).toLong(),
+            "manaLastRegenMs" to manaLastRegenMs.coerceAtLeast(0L),
+            "monarchEvolved" to monarchEvolved,
+            "activeCompanionShadowId" to (activeCompanionShadowId ?: ""),
+            "shadowAidActive" to shadowAidActive,
+            "shadowUsesDateBr" to shadowUsesDateBr.take(16),
+            "shadowUsesToday" to shadowUsesToday.coerceIn(0, 50).toLong(),
+            "portalAccelUsesDateBr" to portalAccelUsesDateBr.take(16),
+            "portalAccelUsesToday" to portalAccelUsesToday.coerceIn(0, 20).toLong(),
+            "riftKeyUsesToday" to riftKeyUsesToday.coerceIn(0, 20).toLong()
+        )
+        if (activeClassTrial != null) {
+            base["activeClassTrial"] = activeClassTrial.toMap()
+        }
+        return base
+    }
 
     companion object {
         fun fromRawMap(map: Map<*, *>?): StrArmTrainingState {
@@ -125,6 +183,12 @@ data class StrArmTrainingState(
                 val num = (v as? Number)?.toDouble() ?: return@mapNotNull null
                 if (num > 0.0) key to num.coerceIn(1.0, 500.0) else null
             }?.toMap().orEmpty()
+            val rawEnabled = (map["enabledExercises"] as? List<*>)?.mapNotNull { it as? String }
+            val rawPenaltyChecks = (map["penaltyChecks"] as? List<*>)?.map { it as? Boolean ?: false }
+            val rawClasses = (map["unlockedClasses"] as? List<*>)?.mapNotNull { it as? String }?.distinct().orEmpty()
+            val rawRunes = (map["ownedRunes"] as? List<*>)?.mapNotNull { it as? String }?.distinct().orEmpty()
+            val rawEquippedRunes = (map["equippedRunes"] as? List<*>)?.mapNotNull { it as? String }
+                ?.distinct()?.take(ClassRuneSystem.MAX_EQUIPPED_RUNES).orEmpty()
             return StrArmTrainingState(
                 schemaVersion = ((map["schemaVersion"] as? Number)?.toInt() ?: 1).coerceAtLeast(1),
                 bodyWeightKg = ((map["bodyWeightKg"] as? Number)?.toDouble() ?: 75.0).coerceIn(35.0, 220.0),
@@ -141,7 +205,31 @@ data class StrArmTrainingState(
                 recoveryUntilMs = ((map["recoveryUntilMs"] as? Number)?.toLong() ?: 0L).coerceAtLeast(0L),
                 heldXpBonus = ((map["heldXpBonus"] as? Number)?.toInt() ?: 0).coerceAtLeast(0),
                 heldPoints = ((map["heldPoints"] as? Number)?.toInt() ?: 0).coerceAtLeast(0),
-                anchorLoads = rawAnchors.ifEmpty { StrArmTrainingState().anchorLoads }
+                anchorLoads = rawAnchors.ifEmpty { StrArmTrainingState().anchorLoads },
+                enabledExercises = ExerciseToggle.sanitize(rawEnabled),
+                penaltyChecks = List(3) { rawPenaltyChecks?.getOrElse(it) { false } ?: false },
+                unlockedClasses = rawClasses,
+                activeNormalClass = (map["activeNormalClass"] as? String)?.takeIf { it.isNotBlank() },
+                activeHiddenClass = (map["activeHiddenClass"] as? String)?.takeIf { it.isNotBlank() },
+                hiddenClassUnlocked = map["hiddenClassUnlocked"] as? Boolean ?: false,
+                hiddenClassCompleted = map["hiddenClassCompleted"] as? Boolean ?: false,
+                hiddenClassSuggestedId = (map["hiddenClassSuggestedId"] as? String)?.takeIf { it.isNotBlank() },
+                pendingClassTrialPenalty = map["pendingClassTrialPenalty"] as? Boolean ?: false,
+                classTrialCooldownUntilMs = ((map["classTrialCooldownUntilMs"] as? Number)?.toLong() ?: 0L).coerceAtLeast(0L),
+                activeClassTrial = ActiveClassTrial.fromRawMap(map["activeClassTrial"] as? Map<*, *>),
+                ownedRunes = rawRunes,
+                equippedRunes = rawEquippedRunes,
+                manaStat = ((map["manaStat"] as? Number)?.toInt() ?: 0).coerceIn(0, 999),
+                manaCurrent = ((map["manaCurrent"] as? Number)?.toInt() ?: 0).coerceIn(0, 9999),
+                manaLastRegenMs = ((map["manaLastRegenMs"] as? Number)?.toLong() ?: 0L).coerceAtLeast(0L),
+                monarchEvolved = map["monarchEvolved"] as? Boolean ?: false,
+                activeCompanionShadowId = (map["activeCompanionShadowId"] as? String)?.takeIf { it.isNotBlank() },
+                shadowAidActive = map["shadowAidActive"] as? Boolean ?: false,
+                shadowUsesDateBr = (map["shadowUsesDateBr"] as? String ?: "").take(16),
+                shadowUsesToday = ((map["shadowUsesToday"] as? Number)?.toInt() ?: 0).coerceIn(0, 50),
+                portalAccelUsesDateBr = (map["portalAccelUsesDateBr"] as? String ?: "").take(16),
+                portalAccelUsesToday = ((map["portalAccelUsesToday"] as? Number)?.toInt() ?: 0).coerceIn(0, 20),
+                riftKeyUsesToday = ((map["riftKeyUsesToday"] as? Number)?.toInt() ?: 0).coerceIn(0, 20)
             )
         }
     }
@@ -400,8 +488,18 @@ data class CatalogItem(
     val name: String,
     val price: Int,
     val bonus: Map<StatKey, Int> = emptyMap(),
-    val desc: String
-)
+    val desc: String,
+    val rarity: ItemRarity = ItemRarity.COMMON
+) {
+    val sellPrice: Int
+        get() = when {
+            price > 0 -> (price * 0.5).toInt().coerceAtLeast(15)
+            rarity == ItemRarity.LEGENDARY -> 320
+            rarity == ItemRarity.EPIC -> 180
+            rarity == ItemRarity.RARE -> 90
+            else -> 40
+        }
+}
 
 data class ShadowMeta(
     val id: String,
@@ -459,7 +557,9 @@ data class PlayerGameState(
         "potion" to 0,
         "purified_water" to 0,
         "mana_stone" to 0,
-        "crystal_shard" to 0
+        "crystal_shard" to 0,
+        "portal_accelerator" to 0,
+        "rift_key" to 0
     ),
     val portalRotation: Int = 0,
     val redPortalRotation: Int = 0,
