@@ -79,6 +79,7 @@ fun StatusEquipScreen(
     onToggleShadow: (String) -> Unit,
     onSelectCompanionShadow: (String) -> Unit,
     onActivateShadowAid: () -> Unit,
+    onUnlockShadowSlot: () -> Unit = {},
     onToggleEquipRune: (String) -> Unit,
     onSellRune: (String) -> Unit,
     onStartClassTrial: () -> Unit,
@@ -125,6 +126,7 @@ fun StatusEquipScreen(
                 onToggleShadow = onToggleShadow,
                 onSelectCompanionShadow = onSelectCompanionShadow,
                 onActivateShadowAid = onActivateShadowAid,
+                onUnlockShadowSlot = onUnlockShadowSlot,
                 onToggleEquipRune = onToggleEquipRune,
                 onSellRune = onSellRune
             )
@@ -651,6 +653,7 @@ private fun EquipAndShadowsContent(
     onToggleShadow: (String) -> Unit,
     onSelectCompanionShadow: (String) -> Unit,
     onActivateShadowAid: () -> Unit,
+    onUnlockShadowSlot: () -> Unit,
     onToggleEquipRune: (String) -> Unit,
     onSellRune: (String) -> Unit
 ) {
@@ -678,9 +681,9 @@ private fun EquipAndShadowsContent(
                 title = "Equip. & Sombras",
                 subtitle = "Bônus aplicados diretamente nas fórmulas de treino e recompensas.",
                 icon = Icons.Filled.Shield,
-                badgeText = "$activeShadowsCount/$maxShadows ATIVAS",
+                badgeText = if (ClassRuneSystem.hasNecromancer(state)) "$activeShadowsCount/$maxShadows SLOTS" else "SOMBRAS BLOQ.",
                 accentColor = sys.purple,
-                badgeColor = sys.purple
+                badgeColor = if (ClassRuneSystem.hasNecromancer(state)) sys.purple else sys.danger
             )
         }
 
@@ -805,22 +808,172 @@ private fun EquipAndShadowsContent(
         }
 
         item {
+            val hasNecromancer = ClassRuneSystem.hasNecromancer(state)
+            val unlockedSlots = ClassRuneSystem.getUnlockedShadowSlots(state)
+            val nextMilestone = ClassRuneSystem.getNextShadowSlotMilestone(state)
+            val canUnlockNext = ClassRuneSystem.canUnlockNextShadowSlot(state)
+
             SystemWindowCard(borderColor = sys.purple.copy(alpha = 0.72f)) {
                 SystemHeaderRow(
                     title = "[EXÉRCITO DAS SOMBRAS]",
-                    badge = "$activeShadowsCount/$maxShadows ATIVAS",
-                    badgeColor = sys.purple
+                    badge = if (hasNecromancer) "$activeShadowsCount/$unlockedSlots ATIVAS · ${unlockedSlots}/9 SLOTS" else "BLOQUEADO",
+                    badgeColor = if (hasNecromancer) sys.purple else sys.danger
                 )
+                if (!hasNecromancer) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = Color(0xFF1F0E2E),
+                        border = BorderStroke(1.dp, sys.danger.copy(alpha = 0.6f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Lock,
+                                    contentDescription = "Sombras bloqueadas",
+                                    tint = sys.danger,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = "Requisito: Classe Necromante",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = Color(0xFFFECACA),
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Text(
+                                text = "As Sombras e os 9 slots só são liberados após conquistar o título/classe Necromante (100% na Prova de Classe Nv.40 ou Prova Oculta Nv.50).",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFFD8B4FE)
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                } else {
+                    Text(
+                        text = "Mana: $curMana/$maxMana · Usos hoje: $usesToday/$maxUses (custo ${ClassRuneSystem.SHADOW_USE_MANA_COST} Mana/ajuda). Selecione 1 Companheira equipada para ajudar nos treinos!",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFFD8B4FE)
+                    )
+                }
+
+                // Sequential 9-slot progression tracker (strictly ordered 1 -> 9)
+                Spacer(Modifier.height(10.dp))
                 Text(
-                    text = if (manaUnlocked) {
-                        "Mana: $curMana/$maxMana · Usos hoje: $usesToday/$maxUses (custo ${ClassRuneSystem.SHADOW_USE_MANA_COST} Mana/ajuda). Selecione 1 Companheira equipada para ajudar nos treinos!"
-                    } else {
-                        "Sem Mana desbloqueada: limite de 1 sombra ativa e $usesToday/$maxUses usos/dia. Desbloqueie Necromante para liberar MANA!"
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFFD8B4FE)
+                    text = "SLOTS DE SOMBRA (PROGRESSÃO 1º AO 9º)",
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = sys.purple
                 )
-                if (state.shadows.any { it.equipped }) {
+                Spacer(Modifier.height(6.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    ClassRuneSystem.SHADOW_SLOT_MILESTONES.forEach { m ->
+                        val isUnlocked = m.slotNumber <= unlockedSlots
+                        val isNext = hasNecromancer && m.slotNumber == unlockedSlots + 1
+                        val (met, progressTxt) = m.checkProgress(state)
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = when {
+                                isUnlocked -> sys.purple.copy(alpha = 0.16f)
+                                isNext && met -> sys.success.copy(alpha = 0.14f)
+                                isNext -> sys.backgroundBottom.copy(alpha = 0.85f)
+                                else -> sys.backgroundBottom.copy(alpha = 0.45f)
+                            },
+                            border = BorderStroke(
+                                1.dp,
+                                when {
+                                    isUnlocked -> sys.purple.copy(alpha = 0.6f)
+                                    isNext && met -> sys.success
+                                    isNext -> sys.gold.copy(alpha = 0.55f)
+                                    else -> sys.border.copy(alpha = 0.45f)
+                                }
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (isUnlocked) Icons.Filled.AutoAwesome else Icons.Filled.Lock,
+                                    contentDescription = if (isUnlocked) "Slot liberado" else "Slot bloqueado",
+                                    tint = when {
+                                        isUnlocked -> Color(0xFFC084FC)
+                                        isNext && met -> sys.success
+                                        else -> sys.textMuted
+                                    },
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = m.title,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = if (isUnlocked || isNext) FontWeight.Bold else FontWeight.Normal,
+                                        color = if (isUnlocked || isNext) Color.White else sys.textMuted
+                                    )
+                                    Text(
+                                        text = if (isUnlocked) "Conquistado" else "${m.requirementLabel} · $progressTxt",
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontSize = 9.5.sp,
+                                        color = when {
+                                            isUnlocked -> sys.success
+                                            isNext && met -> sys.success
+                                            isNext -> sys.gold
+                                            else -> sys.textMuted
+                                        }
+                                    )
+                                }
+                                if (!isUnlocked && !isNext) {
+                                    Text(
+                                        text = "Requer #${m.slotNumber - 1}",
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontSize = 9.sp,
+                                        color = sys.textMuted
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                if (hasNecromancer && nextMilestone != null) {
+                    Spacer(Modifier.height(8.dp))
+                    Button(
+                        onClick = onUnlockShadowSlot,
+                        enabled = canUnlockNext,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = sys.purple,
+                            contentColor = Color.White,
+                            disabledContainerColor = sys.backgroundBottom.copy(alpha = 0.65f),
+                            disabledContentColor = sys.textMuted
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("unlock_next_shadow_slot_button")
+                    ) {
+                        Text(
+                            text = if (canUnlockNext) {
+                                "Liberar ${nextMilestone.slotNumber}º Slot de Sombra"
+                            } else {
+                                "Próximo: ${nextMilestone.slotNumber}º Slot (${nextMilestone.checkProgress(state).second})"
+                            },
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                if (hasNecromancer && state.shadows.any { it.equipped }) {
                     val comp = state.shadows.firstOrNull { it.equipped && it.id == state.strArm.activeCompanionShadowId }
                         ?: state.shadows.firstOrNull { it.equipped }
                     val compMeta = GameCatalog.findShadowMeta(comp?.id)
@@ -846,8 +999,7 @@ private fun EquipAndShadowsContent(
                             text = if (aidActive) {
                                 "Ajuda Ativa: ${compMeta?.name ?: "Sombra"} (+${ClassRuneSystem.getShadowAidBonusPct(comp).toInt()}% XP/Boss)"
                             } else {
-                                "Invocar ${compMeta?.name ?: "Companheira"} " +
-                                    if (manaUnlocked) "(-${ClassRuneSystem.SHADOW_USE_MANA_COST} Mana)" else "(1 uso grátis)"
+                                "Invocar ${compMeta?.name ?: "Companheira"} (-${ClassRuneSystem.SHADOW_USE_MANA_COST} Mana)"
                             },
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
@@ -856,9 +1008,19 @@ private fun EquipAndShadowsContent(
                     }
                 }
                 Spacer(Modifier.height(10.dp))
-                if (state.shadows.isEmpty()) {
+                if (!hasNecromancer) {
                     Text(
-                        text = "Vença Portais Vermelhos ou evolua ao Nível 15 para extrair suas primeiras sombras.",
+                        text = if (state.shadows.isEmpty()) {
+                            "Conquiste a classe Necromante para começar a extrair as 9 sombras."
+                        } else {
+                            "${state.shadows.size} sombra(s) preservada(s) no save — desbloqueie Necromante para voltar a usá-las."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = sys.textMuted
+                    )
+                } else if (state.shadows.isEmpty()) {
+                    Text(
+                        text = "Vença Portais Azuis ou Vermelhos como Necromante para extrair suas primeiras sombras (até 9 no total).",
                         style = MaterialTheme.typography.bodySmall,
                         color = sys.purple.copy(alpha = 0.85f)
                     )

@@ -239,8 +239,11 @@ private fun PortalsContent(
             }
         }
 
-        val equippedCompanion = state.shadows.firstOrNull { it.equipped && it.id == state.strArm.activeCompanionShadowId }
-            ?: state.shadows.firstOrNull { it.equipped }
+        val hasNecromancer = ClassRuneSystem.hasNecromancer(state)
+        val equippedCompanion = if (hasNecromancer) {
+            state.shadows.firstOrNull { it.equipped && it.id == state.strArm.activeCompanionShadowId }
+                ?: state.shadows.firstOrNull { it.equipped }
+        } else null
         if (equippedCompanion != null && !state.penaltyMode) {
             item {
                 PortalShadowAidRow(state, nowMs, equippedCompanion, onActivateShadowAid)
@@ -446,10 +449,11 @@ private fun PortalsContent(
                     }
                 }
             }
+            val diffSpec = WorkoutEngine.getPortalDifficultySpec(diffMult)
             item {
-                SystemWindowCard {
+                SystemWindowCard(borderColor = sys.accent.copy(alpha = 0.45f)) {
                     Text(
-                        text = "Dificuldade da Masmorra",
+                        text = "Dificuldade da Masmorra (Treino Real)",
                         style = MaterialTheme.typography.titleSmall,
                         color = sys.textMuted
                     )
@@ -472,12 +476,41 @@ private fun PortalsContent(
                                     )
                                 },
                                 colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = sys.accent.copy(alpha = 0.2f),
-                                    selectedLabelColor = sys.accent
+                                    selectedContainerColor = when {
+                                        mult >= 2.0 -> sys.danger.copy(alpha = 0.22f)
+                                        mult >= 1.4 -> sys.gold.copy(alpha = 0.2f)
+                                        else -> sys.accent.copy(alpha = 0.2f)
+                                    },
+                                    selectedLabelColor = when {
+                                        mult >= 2.0 -> sys.danger
+                                        mult >= 1.4 -> sys.gold
+                                        else -> sys.accent
+                                    }
                                 ),
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("portal_diff_${mult}")
                             )
                         }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = sys.backgroundBottom.copy(alpha = 0.72f),
+                        border = BorderStroke(1.dp, sys.border.copy(alpha = 0.6f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "Prescrição: ${diffSpec.summary}",
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontSize = 10.5.sp,
+                            color = when {
+                                diffMult >= 2.0 -> Color(0xFFFCA5A5)
+                                diffMult >= 1.4 -> sys.gold
+                                else -> sys.accent
+                            },
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                        )
                     }
                 }
             }
@@ -485,6 +518,8 @@ private fun PortalsContent(
             val rankIdx = StrArmFormulas.rankIdxFromLevel(state.level)
             val build = ClassRuneSystem.computeActiveBuildBonuses(state)
             val intQuestGold = StrArmFormulas.computeStatusModifiers(state).intQuestGoldBonus
+            val blueXp = (150 * diffMult).toInt()
+            val redXp = (260 * diffMult).toInt()
             val blueGold = (((80 * diffMult).toInt() + intQuestGold) * (1.0 + build.goldPct / 100.0)).toInt()
             val redGold = (((140 * diffMult).toInt() + intQuestGold) * (1.0 + build.goldPct / 100.0)).toInt()
             val blueOdds = ClassRuneSystem.formatDropSummary(LootSource.BLUE_PORTAL, rankIdx, dropBonusPct = build.dropPct)
@@ -492,10 +527,12 @@ private fun PortalsContent(
 
             listOf(GameCatalog.PORTAL_TEMPLATES[idx1], GameCatalog.PORTAL_TEMPLATES[idx2]).forEachIndexed { idx, tpl ->
                 item {
+                    val previewTasks = WorkoutEngine.buildScaledPortalTasks(state, tpl, isRed = false, diffMult = diffMult)
                     PortalCard(
                         title = "${tpl.title} (${rank.name})",
                         boss = tpl.boss,
-                        desc = "${tpl.desc}\nRecompensa: +$blueGold G · $blueOdds",
+                        desc = "${tpl.desc}\nRecompensa: +$blueXp XP · +$blueGold G · $blueOdds",
+                        tasksPreview = previewTasks,
                         isRed = false,
                         enabled = cdRemMs <= 0L,
                         onEnter = { onEnterPortal(tpl, false, diffMult) },
@@ -506,10 +543,12 @@ private fun PortalsContent(
 
             item {
                 val redTpl = GameCatalog.RED_PORTAL_TEMPLATES[redIdx]
+                val previewRedTasks = WorkoutEngine.buildScaledPortalTasks(state, redTpl, isRed = true, diffMult = diffMult)
                 PortalCard(
                     title = "${redTpl.title} [${rank.name}]",
                     boss = redTpl.boss,
-                    desc = "${redTpl.desc} +1 ataque Boss.\nRecompensa: +$redGold G · $redOdds",
+                    desc = "${redTpl.desc} +1 ataque Boss.\nRecompensa: +$redXp XP · +$redGold G · $redOdds",
+                    tasksPreview = previewRedTasks,
                     isRed = true,
                     enabled = cdRemMs <= 0L,
                     onEnter = { onEnterPortal(redTpl, true, diffMult) },
@@ -525,6 +564,7 @@ private fun PortalCard(
     title: String,
     boss: String,
     desc: String,
+    tasksPreview: List<String> = emptyList(),
     isRed: Boolean,
     enabled: Boolean,
     onEnter: () -> Unit,
@@ -549,6 +589,36 @@ private fun PortalCard(
         )
         Spacer(Modifier.height(4.dp))
         Text(desc, style = MaterialTheme.typography.bodySmall, color = sys.textMuted)
+        if (tasksPreview.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = sys.backgroundBottom.copy(alpha = 0.68f),
+                border = BorderStroke(1.dp, accent.copy(alpha = 0.28f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Text(
+                        text = "Treino da Masmorra:",
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = accent
+                    )
+                    tasksPreview.forEach { task ->
+                        Text(
+                            text = "• $task",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontSize = 11.sp,
+                            color = Color(0xFFE2E8F0)
+                        )
+                    }
+                }
+            }
+        }
         Spacer(Modifier.height(10.dp))
         Button(
             onClick = onEnter,
@@ -664,8 +734,11 @@ private fun CastleContent(
                 }
             }
         }
-        val castleCompanion = state.shadows.firstOrNull { it.equipped && it.id == state.strArm.activeCompanionShadowId }
-            ?: state.shadows.firstOrNull { it.equipped }
+        val hasNecroCastle = ClassRuneSystem.hasNecromancer(state)
+        val castleCompanion = if (hasNecroCastle) {
+            state.shadows.firstOrNull { it.equipped && it.id == state.strArm.activeCompanionShadowId }
+                ?: state.shadows.firstOrNull { it.equipped }
+        } else null
         if (state.keyCastle && castleCompanion != null && !state.penaltyMode) {
             item {
                 PortalShadowAidRow(state, nowMs, castleCompanion, onActivateShadowAid)

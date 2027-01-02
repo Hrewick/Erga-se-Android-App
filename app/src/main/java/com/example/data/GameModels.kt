@@ -34,7 +34,8 @@ enum class ConsumableId {
     MANA_STONE,
     CRYSTAL_SHARD,
     PORTAL_ACCELERATOR,
-    RIFT_KEY;
+    RIFT_KEY,
+    ELIXIR_OF_LIFE;
 
     val key: String
         get() = name.lowercase()
@@ -122,6 +123,9 @@ data class StrArmTrainingState(
     val shadowAidActive: Boolean = false,
     val shadowUsesDateBr: String = "",
     val shadowUsesToday: Int = 0,
+    val unlockedShadowSlots: Int = 0,
+    // Ordered Guild Boss progression (0..19 across 20 canonical bosses)
+    val guildBossProgressIndex: Int = 0,
     // Daily limits for portal cooldown consumables
     val portalAccelUsesDateBr: String = "",
     val portalAccelUsesToday: Int = 0,
@@ -169,6 +173,8 @@ data class StrArmTrainingState(
             "shadowAidActive" to shadowAidActive,
             "shadowUsesDateBr" to shadowUsesDateBr.take(16),
             "shadowUsesToday" to shadowUsesToday.coerceIn(0, 50).toLong(),
+            "unlockedShadowSlots" to unlockedShadowSlots.coerceIn(0, 9).toLong(),
+            "guildBossProgressIndex" to guildBossProgressIndex.coerceIn(0, 19).toLong(),
             "portalAccelUsesDateBr" to portalAccelUsesDateBr.take(16),
             "portalAccelUsesToday" to portalAccelUsesToday.coerceIn(0, 20).toLong(),
             "riftKeyUsesToday" to riftKeyUsesToday.coerceIn(0, 20).toLong(),
@@ -234,6 +240,8 @@ data class StrArmTrainingState(
                 shadowAidActive = map["shadowAidActive"] as? Boolean ?: false,
                 shadowUsesDateBr = (map["shadowUsesDateBr"] as? String ?: "").take(16),
                 shadowUsesToday = ((map["shadowUsesToday"] as? Number)?.toInt() ?: 0).coerceIn(0, 50),
+                unlockedShadowSlots = ((map["unlockedShadowSlots"] as? Number)?.toInt() ?: 0).coerceIn(0, 9),
+                guildBossProgressIndex = ((map["guildBossProgressIndex"] as? Number)?.toInt() ?: 0).coerceIn(0, 19),
                 portalAccelUsesDateBr = (map["portalAccelUsesDateBr"] as? String ?: "").take(16),
                 portalAccelUsesToday = ((map["portalAccelUsesToday"] as? Number)?.toInt() ?: 0).coerceIn(0, 20),
                 riftKeyUsesToday = ((map["riftKeyUsesToday"] as? Number)?.toInt() ?: 0).coerceIn(0, 20),
@@ -569,7 +577,8 @@ data class PlayerGameState(
         "mana_stone" to 0,
         "crystal_shard" to 0,
         "portal_accelerator" to 0,
-        "rift_key" to 0
+        "rift_key" to 0,
+        "elixir_of_life" to 0
     ),
     val portalRotation: Int = 0,
     val redPortalRotation: Int = 0,

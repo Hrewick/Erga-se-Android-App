@@ -26,6 +26,7 @@ object GameCatalog {
         CatalogItem("crystal_shard", "consumable", null, "Fragmento de Cristal", 260, emptyMap(), "Amplifica atributos base: +1 FOR e +1 AGI permanentes.", ItemRarity.EPIC),
         CatalogItem("portal_accelerator", "consumable", null, "Acelerador de Fenda", 180, emptyMap(), "Reduz 30 min da espera de 1h entre portais. Limite equilibrado: 3 usos/dia.", ItemRarity.RARE),
         CatalogItem("rift_key", "consumable", null, "Chave Dimensional Instantânea", 420, emptyMap(), "Remove totalmente a espera de 1h e reabre o próximo portal na hora. Limite: 2 usos/dia.", ItemRarity.EPIC),
+        CatalogItem("elixir_of_life", "consumable", null, "Elixir da Vida", 900, emptyMap(), "Lendário: zera a fadiga, cura Penalidade (se ativa), restaura 100% da Mana e concede +120 XP e +2 Pontos livres.", ItemRarity.LEGENDARY),
         CatalogItem("kasaka", "equipment", EquipSlot.WEAPON, "Presa de Kasaka", 180, mapOf(StatKey.FOR to 3, StatKey.AGI to 2), "+3 FOR, +2 AGI (Veneno Paralisante).", ItemRarity.COMMON),
         CatalogItem("knight_killer", "equipment", EquipSlot.WEAPON, "Assassino de Cavaleiros", 420, mapOf(StatKey.FOR to 6, StatKey.SEN to 4), "+6 FOR, +4 SEN (Perfura Armaduras).", ItemRarity.RARE),
         CatalogItem("kamish", "equipment", EquipSlot.WEAPON, "Ira de Kamish", 1100, mapOf(StatKey.FOR to 14, StatKey.AGI to 8), "+14 FOR, +8 AGI (Relíquia Dracônica).", ItemRarity.LEGENDARY),
@@ -53,7 +54,8 @@ object GameCatalog {
         ShadowMeta("sh_kaisel", "Kaisel", StatKey.AGI, 6),
         ShadowMeta("sh_greed", "Ganância (Greed)", StatKey.FOR, 7),
         ShadowMeta("sh_beru", "Beru", StatKey.AGI, 8),
-        ShadowMeta("sh_bellion", "Bellion", StatKey.FOR, 10)
+        ShadowMeta("sh_bellion", "Bellion", StatKey.FOR, 10),
+        ShadowMeta("sh_kamish", "Kamish", StatKey.INT, 12)
     )
 
     val PORTAL_TEMPLATES = listOf(
@@ -114,32 +116,144 @@ object GameCatalog {
 
     val WEEKLY_BOSS_TEMPLATES = listOf(
         WeeklyBossTemplate(
-            "igris_crimson",
-            "Igris, o Cavaleiro Carmesim",
-            "Comandante da Sala do Trono Vermelho",
-            "Esgrima implacável e velocidade letal. Exige coordenação de ao menos 2 Caçadores para quebrar sua guarda.",
-            1200, 420, 260, 80
+            "boss_01_matsumoto",
+            "Matsumoto Shigeo",
+            "Estrategista de Bastidores",
+            "Dirigente político japonês sem destaque de combate direto; atua apenas nos bastidores do plano na Ilha Jeju.",
+            800, 260, 150, 45
         ),
         WeeklyBossTemplate(
-            "baran_demon_king",
-            "Baran, o Rei dos Demônios",
-            "Soberano das Chamas Brancas",
-            "Tempestade de relâmpagos demoníacos e força bruta. Nenhum Caçador sobrevive sozinho ao golpe final.",
-            1550, 540, 340, 110
+            "boss_02_hwang_dongsuk",
+            "Hwang Dongsuk",
+            "Caçador Rank C · Emboscada",
+            "Caçador Rank C que depende de emboscadas e vantagem numérica contra colegas mais fracos.",
+            1050, 320, 190, 60
         ),
         WeeklyBossTemplate(
-            "jeju_ant_queen",
-            "Rainha das Formigas de Jeju",
-            "Matriarca da Colmeia Rank S",
-            "Regeneração agressiva e enxame incessante. Cooperação da Guilda é obrigatória para selar a colônia.",
-            1900, 680, 420, 140
+            "boss_03_kang_taeshik",
+            "Kang Taeshik",
+            "Assassino Rank B",
+            "Assassino Rank B especialista em furtividade e execução rápida, mas superado por Jin-Woo ainda no começo da jornada.",
+            1350, 390, 240, 75
         ),
         WeeklyBossTemplate(
-            "system_architect",
-            "O Arquiteto do Sistema",
-            "Criador das Provas de Cartenon",
-            "Manipula estátuas colossais e o próprio código do Sistema. Requer golpe conjunto para colapsar o núcleo.",
-            2300, 850, 520, 180
+            "boss_04_kim_chul",
+            "Kim Chul",
+            "Caçador Rank A · Vanguarda",
+            "Caçador Rank A focado em defesa física, derrotado rapidamente no Portal Vermelho antes de virar a sombra Ferro.",
+            1700, 460, 290, 90
+        ),
+        WeeklyBossTemplate(
+            "boss_05_baruka",
+            "Baruka",
+            "Líder dos Elfos de Gelo",
+            "Elfo de gelo ágil e líder do Portal Vermelho; supera caçadores Rank A comuns e exige trabalho em equipe de Jin-Woo com Igris e Ferro.",
+            2150, 540, 350, 110
+        ),
+        WeeklyBossTemplate(
+            "boss_06_hwang_dongsoo",
+            "Hwang Dongsoo",
+            "Caçador Rank S · Despertado",
+            "Caçador Rank S reforçado por Norma Selner, mas que nunca vence outro Rank S na tela e cai fácil diante de Sung Il-Hwan e de Jin-Woo.",
+            2700, 640, 420, 130
+        ),
+        WeeklyBossTemplate(
+            "boss_07_goto_ryuji",
+            "Goto Ryuji",
+            "Ápice da Guilda Draw Sword",
+            "Um dos caçadores Rank S mais fortes do Japão, acima da média dos Rank S coreanos, mas morto em um golpe pelo Rei das Formigas.",
+            3350, 750, 500, 155
+        ),
+        WeeklyBossTemplate(
+            "boss_08_kargalgan",
+            "Kargalgan",
+            "Xamã dos Orcs Superiores",
+            "Xamã chefe dos Orcs Superiores, com grande arsenal de maldições e magia destrutiva em área (depois vira Presa / Tusk).",
+            4100, 880, 590, 180
+        ),
+        WeeklyBossTemplate(
+            "boss_09_vulcan_metus",
+            "Vulcan e Metus",
+            "Guardiões do Castelo Demoníaco",
+            "Demônios guardiões de alto nível do Castelo Demoníaco, muito acima de monstros de portais comuns.",
+            4950, 1020, 690, 210
+        ),
+        WeeklyBossTemplate(
+            "boss_10_ant_king",
+            "Rei das Formigas",
+            "Predador Supremo de Jeju",
+            "Predador Rank S extremo que massacra caçadores de elite na Ilha Jeju antes de ser derrotado e virar Beru.",
+            5950, 1180, 800, 245
+        ),
+        WeeklyBossTemplate(
+            "boss_11_kandiaru",
+            "Kandiaru (O Arquiteto)",
+            "Criador do Sistema",
+            "Criador do Sistema e controlador da Estátua de Deus no Covil Duplo; exige o máximo de Jin-Woo antes do despertar completo.",
+            7100, 1360, 930, 285
+        ),
+        WeeklyBossTemplate(
+            "boss_12_kamish",
+            "Kamish",
+            "Dragão da Calamidade",
+            "Dragão servo de Antares que causou a maior calamidade da humanidade e precisou de cinco caçadores de Nível Nacional para cair.",
+            8500, 1560, 1080, 330
+        ),
+        WeeklyBossTemplate(
+            "boss_13_legia",
+            "Legia (Monarca do Começo)",
+            "Monarca Acorrentado",
+            "Entra aqui na forma em que aparece na história (acorrentado e drenado pelos Governantes); solto e em poder total, subiria para o bloco dos demais Monarcas.",
+            10100, 1780, 1250, 380
+        ),
+        WeeklyBossTemplate(
+            "boss_14_rakan",
+            "Rakan (Monarca das Presas)",
+            "Monarca das Bestas",
+            "Força física e transformação bestial em escala de Monarca, acima de qualquer caçador comum ou chefe de masmorra.",
+            12000, 2020, 1440, 435
+        ),
+        WeeklyBossTemplate(
+            "boss_15_tamak",
+            "Tamak (Monarca do Corpo de Ferro)",
+            "Bastilha Espiritual",
+            "Defesa altíssima e manifestação espiritual em forma de golem.",
+            14200, 2290, 1650, 495
+        ),
+        WeeklyBossTemplate(
+            "boss_16_yogumunt",
+            "Yogumunt (Monarca da Transfiguração)",
+            "Mestre dos Portais",
+            "Especialista em magia, portais e suporte estratégico entre os Monarcas.",
+            16800, 2590, 1890, 560
+        ),
+        WeeklyBossTemplate(
+            "boss_17_baran",
+            "Baran (Monarca das Chamas Brancas)",
+            "Baran Original",
+            "Considerando o Baran original (a versão do Castelo Demoníaco era apenas uma réplica enfraquecida).",
+            19800, 2930, 2160, 635
+        ),
+        WeeklyBossTemplate(
+            "boss_18_sillad",
+            "Sillad (Monarca do Gelo)",
+            "Soberano da Geada",
+            "Combina congelamento instantâneo e estratégia letal, sendo capaz de matar Go Gunhee.",
+            23400, 3320, 2480, 720
+        ),
+        WeeklyBossTemplate(
+            "boss_19_querehsha",
+            "Querehsha (Monarca das Pragas)",
+            "Rainha dos Insetos",
+            "Regeneração extrema, venenos letais e exércitos de insetos.",
+            27800, 3780, 2860, 820
+        ),
+        WeeklyBossTemplate(
+            "boss_20_antares",
+            "Antares (Monarca da Destruição)",
+            "Rei dos Dragões · Final",
+            "Vilão final em combate da obra original, líder dos dragões e único inimigo cujo Sopro da Destruição apaga sombras permanentemente.",
+            34000, 4500, 3400, 1000
         )
     )
 

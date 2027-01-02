@@ -264,7 +264,20 @@ fun AccountScreen(
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
                                     .matchParentSize()
-                                    .alpha(0.38f)
+                                    .alpha(0.50f)
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .background(
+                                        Brush.horizontalGradient(
+                                            listOf(
+                                                sys.backgroundBottom.copy(alpha = 0.88f),
+                                                sys.backgroundBottom.copy(alpha = 0.60f),
+                                                Color(0x33050A18)
+                                            )
+                                        )
+                                    )
                             )
                             Box(
                                 modifier = Modifier
@@ -272,9 +285,9 @@ fun AccountScreen(
                                     .background(
                                         Brush.verticalGradient(
                                             listOf(
-                                                Color(0x55050A18),
-                                                sys.backgroundBottom.copy(alpha = 0.80f),
-                                                sys.backgroundBottom.copy(alpha = 0.94f)
+                                                Color(0x44050A18),
+                                                sys.backgroundBottom.copy(alpha = 0.78f),
+                                                sys.backgroundBottom.copy(alpha = 0.96f)
                                             )
                                         )
                                     )

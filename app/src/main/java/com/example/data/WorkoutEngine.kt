@@ -664,26 +664,162 @@ object WorkoutEngine {
         )
     }
 
+    data class PortalDifficultySpec(
+        val label: String,
+        val setsBonus: Int,
+        val repScale: Double,
+        val holdScale: Double,
+        val rpeLabel: String,
+        val loadPct5Rm: Int,
+        val restSec: Int,
+        val summary: String
+    )
+
+    fun getPortalDifficultySpec(diffMult: Double): PortalDifficultySpec = when {
+        diffMult >= 2.0 -> PortalDifficultySpec(
+            label = "Pesadelo 2.2x",
+            setsBonus = 2,
+            repScale = 1.50,
+            holdScale = 1.45,
+            rpeLabel = "RPE 9",
+            loadPct5Rm = 87,
+            restSec = 40,
+            summary = "+2 séries · +50% reps/tempo · 87% 5RM · Desc. 40s · RPE 9"
+        )
+        diffMult >= 1.4 -> PortalDifficultySpec(
+            label = "Difícil 1.5x",
+            setsBonus = 1,
+            repScale = 1.25,
+            holdScale = 1.25,
+            rpeLabel = "RPE 8",
+            loadPct5Rm = 80,
+            restSec = 55,
+            summary = "+1 série · +25% reps/tempo · 80% 5RM · Desc. 55s · RPE 8"
+        )
+        else -> PortalDifficultySpec(
+            label = "Normal 1x",
+            setsBonus = 0,
+            repScale = 1.0,
+            holdScale = 1.0,
+            rpeLabel = "RPE 7",
+            loadPct5Rm = 72,
+            restSec = 75,
+            summary = "Volume base · 72% 5RM · Desc. 75s · RPE 7"
+        )
+    }
+
+    /**
+     * Scales actual exercise prescription (sets, reps, hold times, rest, and 5RM/STR-ARM load)
+     * based on the chosen dungeon difficulty so difficulty changes the REAL workout, not just rewards.
+     */
+    fun buildScaledPortalTasks(
+        state: PlayerGameState,
+        template: PortalTemplate,
+        isRed: Boolean,
+        diffMult: Double
+    ): List<String> {
+        val spec = getPortalDifficultySpec(diffMult)
+        val tier = getTierProfile(state.level, getEffectiveStats(state))
+        val useDb = state.equipment.dumbbells
+        val pushAnchor = state.strArm.anchorLoads["push"] ?: 40.0
+        val squatAnchor = state.strArm.anchorLoads["squat"] ?: 60.0
+        val ref5Rm = if (template.title.contains("Besta", ignoreCase = true) || template.title.contains("Fogo", ignoreCase = true)) {
+            squatAnchor
+        } else {
+            pushAnchor
+        }
+        val effectiveLoadPct = (spec.loadPct5Rm + if (isRed) 3 else 0).coerceAtMost(92)
+        val loadKg = StrArmFormulas.roundToStep((ref5Rm * effectiveLoadPct / 100.0).coerceAtLeast(4.0), 2.0)
+        val dbKg = if (useDb) {
+            max(4, (max(2, state.dumbbellKg) * (tier.dumbbellRatio + (effectiveLoadPct - 70) / 100.0)).roundToInt())
+        } else 0
+        val loadHint = when {
+            useDb -> " · Carga sugerida: ${dbKg}kg (${effectiveLoadPct}% 5RM)"
+            isRed || diffMult >= 1.4 -> " · Ref. ${effectiveLoadPct}% 5RM (~${StrArmFormulas.formatKg(loadKg)})"
+            else -> ""
+        }
+
+        val setsRepsRegex = Regex("""(\d+)x(\d+)""")
+        val roundsRegex = Regex("""(\d+)\s*rounds?\s*de\s*(\d+)s""", RegexOption.IGNORE_CASE)
+        val secRegex = Regex("""(\d+)x(\d+)s""")
+        val plusRepsRegex = Regex("""\+\s*(\d+)\s*(Flexões|Agachamentos)""", RegexOption.IGNORE_CASE)
+
+        return template.tasks.mapIndexed { idx, raw ->
+            var scaled = raw
+            // 1. Scale XxYs (duration sets) first so XxY doesn't partially match it
+            val secMatch = secRegex.find(scaled)
+            if (secMatch != null) {
+                val baseSets = secMatch.groupValues[1].toInt()
+                val baseSec = secMatch.groupValues[2].toInt()
+                val newSets = (baseSets + spec.setsBonus).coerceIn(2, 7)
+                val newSec = (baseSec * spec.holdScale).roundToInt().coerceIn(20, 120)
+                scaled = scaled.replaceRange(secMatch.range, "${newSets}x${newSec}s")
+            } else {
+                // 2. Scale "N rounds de Ms" (may appear multiple times in same task, e.g. "+ 45s Prancha")
+                val rMatch = roundsRegex.find(scaled)
+                if (rMatch != null) {
+                    val baseRounds = rMatch.groupValues[1].toInt()
+                    val newRounds = (baseRounds + spec.setsBonus).coerceIn(2, 7)
+                    scaled = scaled.replaceRange(
+                        rMatch.range,
+                        "$newRounds rounds de ${(rMatch.groupValues[2].toInt() * spec.holdScale).roundToInt().coerceIn(20, 90)}s"
+                    )
+                    // Also scale any trailing "+ 30s" inside the same string
+                    val trailingSec = Regex("""\+\s*(\d+)s""")
+                    scaled = trailingSec.replace(scaled) { m ->
+                        val s = (m.groupValues[1].toInt() * spec.holdScale).roundToInt().coerceIn(20, 90)
+                        "+ ${s}s"
+                    }
+                } else {
+                    // 3. Scale XxY reps
+                    val srMatch = setsRepsRegex.find(scaled)
+                    if (srMatch != null) {
+                        val baseSets = srMatch.groupValues[1].toInt()
+                        val baseReps = srMatch.groupValues[2].toInt()
+                        val newSets = (baseSets + spec.setsBonus).coerceIn(2, 7)
+                        val newReps = (baseReps * spec.repScale).roundToInt().coerceIn(6, 40)
+                        scaled = scaled.replaceRange(srMatch.range, "${newSets}x${newReps}")
+                    }
+                }
+            }
+            // Scale compound "+ 10 Flexões"
+            scaled = plusRepsRegex.replace(scaled) { m ->
+                val newR = (m.groupValues[1].toInt() * spec.repScale).roundToInt().coerceIn(6, 30)
+                "+ $newR ${m.groupValues[2]}"
+            }
+            val cue = when {
+                diffMult >= 2.0 -> "pausa 3s · desc. ${spec.restSec}s"
+                diffMult >= 1.4 -> "cadência firme · desc. ${spec.restSec}s"
+                else -> "desc. ${spec.restSec}s"
+            }
+            val extraLoad = if (idx == 1) loadHint else ""
+            "$scaled (${spec.rpeLabel} · $cue$extraLoad)"
+        }
+    }
+
     fun createRaidTemplateForWeek(roomCode: String, weekKey: String, bossIndex: Int, creatorUid: String): Map<String, Any> {
-        val safeIdx = max(0, bossIndex)
-        val tpl = GameCatalog.WEEKLY_BOSS_TEMPLATES[safeIdx % GameCatalog.WEEKLY_BOSS_TEMPLATES.size]
-        val hpScale = 1.0 + safeIdx * 0.35
-        val rewardScale = 1.0 + safeIdx * 0.25
-        val maxHp = (tpl.baseHp * hpScale).roundToInt().toLong()
+        val total = GameCatalog.WEEKLY_BOSS_TEMPLATES.size
+        val safeIdx = bossIndex.coerceIn(0, total - 1)
+        val tpl = GameCatalog.WEEKLY_BOSS_TEMPLATES[safeIdx]
+        val maxHp = tpl.baseHp.toLong().coerceIn(100L, 10_000_000L)
         val rankTier = when (safeIdx) {
-            0 -> "RANK C"
-            1 -> "RANK B"
-            2 -> "RANK A"
-            else -> "RANK S"
+            0 -> "POLÍTICO"
+            1 -> "RANK C"
+            2 -> "RANK B"
+            3, 4 -> "RANK A"
+            in 5..9 -> "RANK S"
+            in 10..11 -> "CALAMIDADE"
+            in 12..18 -> "MONARCA"
+            else -> "FINAL"
         }
         return mapOf(
             "weekKey" to weekKey,
             "roomCode" to normalizeRoomCode(roomCode),
             "bossIndex" to safeIdx.toLong(),
             "templateId" to tpl.id,
-            "name" to tpl.name,
-            "title" to tpl.title,
-            "rankLabel" to "$rankTier · CICLO #${safeIdx + 1}",
+            "name" to tpl.name.take(60),
+            "title" to tpl.title.take(80),
+            "rankLabel" to "#${safeIdx + 1}/$total · $rankTier".take(40),
             "maxHp" to maxHp,
             "hp" to maxHp,
             "defeated" to false,
@@ -692,9 +828,9 @@ object WorkoutEngine {
             "totalDamage" to 0L,
             "createdBy" to creatorUid,
             "rewardPool" to mapOf(
-                "xp" to (tpl.baseXp * rewardScale).roundToInt().toLong(),
-                "gold" to (tpl.baseGold * rewardScale).roundToInt().toLong(),
-                "honor" to (tpl.baseHonor * (1.0 + safeIdx * 0.2)).roundToInt().toLong()
+                "xp" to tpl.baseXp.toLong(),
+                "gold" to tpl.baseGold.toLong(),
+                "honor" to tpl.baseHonor.toLong()
             )
         )
     }

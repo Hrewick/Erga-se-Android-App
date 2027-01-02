@@ -389,9 +389,12 @@ fun DailyScreen(
             }
         }
 
-        // Active Companion Shadow summon bar during training
-        val equippedCompanion = state.shadows.firstOrNull { it.equipped && it.id == state.strArm.activeCompanionShadowId }
-            ?: state.shadows.firstOrNull { it.equipped }
+        // Active Companion Shadow summon bar during training (requires Necromante)
+        val hasNecromancerDaily = ClassRuneSystem.hasNecromancer(state)
+        val equippedCompanion = if (hasNecromancerDaily) {
+            state.shadows.firstOrNull { it.equipped && it.id == state.strArm.activeCompanionShadowId }
+                ?: state.shadows.firstOrNull { it.equipped }
+        } else null
         if (equippedCompanion != null && !state.penaltyMode && !state.dailyCompleted) {
             item {
                 val meta = GameCatalog.findShadowMeta(equippedCompanion.id)

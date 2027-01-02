@@ -572,21 +572,88 @@ object ClassRuneSystem {
         return kotlin.math.ceil(remMs / 1000.0).toInt()
     }
 
+    const val MAX_SHADOW_SLOTS = 9
+
+    data class ShadowSlotMilestone(
+        val slotNumber: Int,
+        val title: String,
+        val requirementLabel: String,
+        val checkProgress: (PlayerGameState) -> Pair<Boolean, String>
+    )
+
     /**
-     * Shadow carry capacity strictly governed by Mana (balanced 1 pre-Mana, 2..6 with Mana).
+     * 9 strictly sequential Shadow Slots (1..9).
+     * Players CANNOT skip steps: Slot N requires Necromante AND Slot N-1 unlocked.
      */
-    fun getMaxActiveShadows(state: PlayerGameState): Int {
-        if (!isManaUnlocked(state)) return 1
-        val maxMana = getMaxMana(state)
-        return (2 + maxMana / 45).coerceIn(2, 6)
+    val SHADOW_SLOT_MILESTONES: List<ShadowSlotMilestone> = listOf(
+        ShadowSlotMilestone(1, "1º Slot · Despertar", "Obter a classe Necromante (ou Monarca)") { s ->
+            val ok = hasNecromancer(s)
+            ok to if (ok) "Necromante ativo" else "Requer Necromante"
+        },
+        ShadowSlotMilestone(2, "2º Slot · Fendas", "Concluir 2 Portais (Azul ou Vermelho)") { s ->
+            val done = s.portalRotation + s.redPortalRotation
+            (done >= 2) to "$done/2 portais"
+        },
+        ShadowSlotMilestone(3, "3º Slot · Domínio", "Alcançar Nível 50") { s ->
+            (s.level >= 50) to "Nv.${s.level}/50"
+        },
+        ShadowSlotMilestone(4, "4º Slot · Sangue", "Concluir 1 Portal Vermelho") { s ->
+            (s.redPortalRotation >= 1) to "${s.redPortalRotation}/1 Portal Vermelho"
+        },
+        ShadowSlotMilestone(5, "5º Slot · Castelo", "Chegar ao Andar 5 do Castelo Demoníaco") { s ->
+            (s.castleFloor >= 5) to "Andar ${s.castleFloor}/5"
+        },
+        ShadowSlotMilestone(6, "6º Slot · Guilda", "Nv. 60 + Progresso no Boss #4+") { s ->
+            val ok = s.level >= 60 && s.strArm.guildBossProgressIndex >= 3
+            ok to "Nv.${s.level}/60 · Boss ${s.strArm.guildBossProgressIndex}/3"
+        },
+        ShadowSlotMilestone(7, "7º Slot · Arcano", "Nv. 75 + 5 pontos extras em MANA") { s ->
+            val ok = s.level >= 75 && s.strArm.manaStat >= 5
+            ok to "Nv.${s.level}/75 · Mana +${s.strArm.manaStat}/5"
+        },
+        ShadowSlotMilestone(8, "8º Slot · Legião", "Nv. 90 + 10 pontos extras em MANA") { s ->
+            val ok = s.level >= 90 && s.strArm.manaStat >= 10
+            ok to "Nv.${s.level}/90 · Mana +${s.strArm.manaStat}/10"
+        },
+        ShadowSlotMilestone(9, "9º Slot · Monarca", "Evoluir para Monarca das Sombras (Nv. 100)") { s ->
+            val ok = hasMonarch(s)
+            ok to if (ok) "Monarca ativo" else "Requer Monarca (Nv.100)"
+        }
+    )
+
+    fun getUnlockedShadowSlots(state: PlayerGameState): Int {
+        if (!hasNecromancer(state)) return 0
+        // Auto-grant Slot 1 upon obtaining Necromante even on legacy saves
+        return state.strArm.unlockedShadowSlots.coerceIn(1, MAX_SHADOW_SLOTS)
+    }
+
+    fun getNextShadowSlotMilestone(state: PlayerGameState): ShadowSlotMilestone? {
+        val current = getUnlockedShadowSlots(state)
+        return SHADOW_SLOT_MILESTONES.getOrNull(current)
+    }
+
+    fun canUnlockNextShadowSlot(state: PlayerGameState): Boolean {
+        if (!hasNecromancer(state)) return false
+        val current = getUnlockedShadowSlots(state)
+        if (current >= MAX_SHADOW_SLOTS) return false
+        val next = SHADOW_SLOT_MILESTONES.getOrNull(current) ?: return false
+        return next.checkProgress(state).first
     }
 
     /**
-     * Daily limit for invoking companion shadow aid in workouts (balanced against Mana).
+     * Shadow carry capacity strictly gated behind Necromante and sequential 1..9 slots.
+     */
+    fun getMaxActiveShadows(state: PlayerGameState): Int {
+        if (!hasNecromancer(state)) return 0
+        return getUnlockedShadowSlots(state)
+    }
+
+    /**
+     * Daily limit for invoking companion shadow aid in workouts (0 before Necromante).
      */
     fun getMaxShadowUsesPerDay(state: PlayerGameState): Int {
-        if (!isManaUnlocked(state)) return PRE_MANA_DAILY_SHADOW_USES
-        return (3 + getMaxMana(state) / 30).coerceIn(3, 10)
+        if (!hasNecromancer(state)) return 0
+        return (3 + getMaxMana(state) / 30).coerceIn(3, 12)
     }
 
     fun getShadowUsesToday(state: PlayerGameState, todayBr: String): Int =

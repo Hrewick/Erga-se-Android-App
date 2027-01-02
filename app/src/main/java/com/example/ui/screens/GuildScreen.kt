@@ -21,9 +21,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.GroupAdd
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PersonRemove
 import androidx.compose.material.icons.filled.SportsMma
@@ -315,12 +319,16 @@ fun GuildScreen(
 
         // 2. COOPERATIVE WEEKLY BOSS
         item {
-            val maxHp = (raid?.maxHp ?: 1200L).coerceAtLeast(1L)
+            val bossTemplates = GameCatalog.WEEKLY_BOSS_TEMPLATES
+            val progressIdx = state.strArm.guildBossProgressIndex.coerceIn(0, bossTemplates.lastIndex)
+            val fallbackBoss = bossTemplates[progressIdx]
+            val maxHp = (raid?.maxHp ?: fallbackBoss.baseHp.toLong()).coerceAtLeast(1L)
             val hp = (raid?.hp ?: maxHp).coerceIn(0L, maxHp)
             val hpPct = hp.toFloat() / maxHp.toFloat()
-            val bossName = raid?.name ?: GameCatalog.WEEKLY_BOSS_TEMPLATES.first().name
-            val bossTitle = raid?.title ?: GameCatalog.WEEKLY_BOSS_TEMPLATES.first().title
+            val bossName = raid?.name?.ifBlank { fallbackBoss.name } ?: fallbackBoss.name
+            val bossTitle = raid?.title?.ifBlank { fallbackBoss.title } ?: fallbackBoss.title
             val myContrib = contributions.firstOrNull { it.playerId == currentUserId }
+            var showBossLadder by remember { mutableStateOf(false) }
 
             SystemWindowCard(borderColor = sys.danger.copy(alpha = 0.7f)) {
                 Box(
@@ -552,6 +560,135 @@ fun GuildScreen(
                                 fontSize = 11.sp,
                                 color = sys.danger
                             )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(12.dp))
+                OutlinedButton(
+                    onClick = { showBossLadder = !showBossLadder },
+                    border = BorderStroke(1.dp, sys.danger.copy(alpha = 0.55f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("toggle_boss_ladder_button")
+                ) {
+                    Text(
+                        text = "Escala de Bosses (${progressIdx + 1}/${bossTemplates.size}) · " +
+                            if (showBossLadder) "Ocultar" else "Ver todos os 20",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFFFECACA),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Icon(
+                        imageVector = if (showBossLadder) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                        contentDescription = null,
+                        tint = sys.danger,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+
+                if (showBossLadder) {
+                    Spacer(Modifier.height(8.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        bossTemplates.forEachIndexed { idx, tpl ->
+                            val isDefeated = idx < progressIdx
+                            val isCurrent = idx == progressIdx
+                            val isLocked = idx > progressIdx
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = when {
+                                    isCurrent -> Color(0xFF2B0E16)
+                                    isDefeated -> sys.success.copy(alpha = 0.10f)
+                                    else -> sys.backgroundBottom.copy(alpha = 0.55f)
+                                },
+                                border = BorderStroke(
+                                    width = if (isCurrent) 1.5.dp else 1.dp,
+                                    color = when {
+                                        isCurrent -> sys.danger
+                                        isDefeated -> sys.success.copy(alpha = 0.55f)
+                                        else -> sys.border.copy(alpha = 0.5f)
+                                    }
+                                ),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = when {
+                                                isDefeated -> Icons.Filled.CheckCircle
+                                                isLocked -> Icons.Filled.Lock
+                                                else -> Icons.Filled.SportsMma
+                                            },
+                                            contentDescription = when {
+                                                isDefeated -> "Derrotado"
+                                                isLocked -> "Bloqueado"
+                                                else -> "Boss atual"
+                                            },
+                                            tint = when {
+                                                isDefeated -> sys.success
+                                                isCurrent -> sys.danger
+                                                else -> sys.textMuted
+                                            },
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Text(
+                                            text = "#${idx + 1} · ${tpl.name}",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (isLocked) sys.textMuted else Color.White,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Text(
+                                            text = when {
+                                                isDefeated -> "DERROTADO"
+                                                isCurrent -> "ATUAL"
+                                                else -> "BLOQ."
+                                            },
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = when {
+                                                isDefeated -> sys.success
+                                                isCurrent -> sys.danger
+                                                else -> sys.textMuted
+                                            }
+                                        )
+                                    }
+                                    Text(
+                                        text = "${tpl.title} · HP ${tpl.baseHp} · +${tpl.baseXp} XP / +${tpl.baseGold} G",
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontSize = 10.sp,
+                                        color = if (isCurrent) sys.gold else sys.textMuted
+                                    )
+                                    Text(
+                                        text = tpl.lore,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontSize = 11.sp,
+                                        color = if (isLocked) sys.textMuted.copy(alpha = 0.85f) else Color(0xFFE2E8F0)
+                                    )
+                                    if (isLocked) {
+                                        Text(
+                                            text = "Desbloqueia ao derrotar #${idx} ${bossTemplates[idx - 1].name}.",
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            fontSize = 9.5.sp,
+                                            color = sys.danger.copy(alpha = 0.85f)
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }

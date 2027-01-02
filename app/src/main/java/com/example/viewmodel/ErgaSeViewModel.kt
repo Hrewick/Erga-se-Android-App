@@ -59,6 +59,20 @@ sealed interface SystemFeedbackEvent {
     data class TimerDone(val label: String, val isBossTrial: Boolean) : SystemFeedbackEvent
 }
 
+enum class NoticePriority(val rank: Int, val defaultDurationMs: Long) {
+    INFO(1, 2600L),
+    BLOCKED(2, 2800L),
+    WARNING(3, 3400L),
+    SUCCESS(4, 3400L)
+}
+
+data class SystemNotice(
+    val id: Long,
+    val message: String,
+    val priority: NoticePriority,
+    val durationMs: Long = priority.defaultDurationMs
+)
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class ErgaSeViewModel(
     private val repository: ErgaSeRepository,
@@ -77,6 +91,11 @@ class ErgaSeViewModel(
 
     private val _toast = MutableStateFlow<String?>(null)
     val toast: StateFlow<String?> = _toast.asStateFlow()
+
+    private val _activeNotice = MutableStateFlow<SystemNotice?>(null)
+    val activeNotice: StateFlow<SystemNotice?> = _activeNotice.asStateFlow()
+    private val noticeQueue = ArrayDeque<SystemNotice>()
+    private var nextNoticeId = 1L
 
     private val _feedback = MutableSharedFlow<SystemFeedbackEvent>(extraBufferCapacity = 16)
     val feedback: SharedFlow<SystemFeedbackEvent> = _feedback.asSharedFlow()
@@ -240,7 +259,7 @@ class ErgaSeViewModel(
                         _state.value = fresh
                         _raidRoom.value = fresh.activeRaidRoom
                         persistState(fresh, isInitialCreate = true)
-                        repository.ensureRaidExists(fresh.activeRaidRoom, BrasiliaTime.getWeekKey())
+                        repository.ensureRaidExists(fresh.activeRaidRoom, BrasiliaTime.getWeekKey(), fresh.strArm.guildBossProgressIndex)
                     } else if (remote != null) {
                         val today = BrasiliaTime.getDateString()
                         val merged = WorkoutEngine.migrateState(
@@ -254,7 +273,7 @@ class ErgaSeViewModel(
                         if (!hasBootstrappedRemote) {
                             hasBootstrappedRemote = true
                             repository.publishHunterCardAndFriendCode(synced)
-                            repository.ensureRaidExists(synced.activeRaidRoom, BrasiliaTime.getWeekKey())
+                            repository.ensureRaidExists(synced.activeRaidRoom, BrasiliaTime.getWeekKey(), synced.strArm.guildBossProgressIndex)
                             if (synced.lastDailyDateBr != remote.lastDailyDateBr) {
                                 persistState(synced, isInitialCreate = false)
                             }
@@ -312,17 +331,78 @@ class ErgaSeViewModel(
     fun syncNow() {
         persistState(_state.value, isInitialCreate = false)
         viewModelScope.launch {
-            repository.ensureRaidExists(_raidRoom.value, BrasiliaTime.getWeekKey())
+            repository.ensureRaidExists(
+                _raidRoom.value,
+                BrasiliaTime.getWeekKey(),
+                _state.value.strArm.guildBossProgressIndex
+            )
         }
-        showToast("Sincronizando com o Google / Firebase...")
+        showNotice("Sincronizando com o Google / Firebase...", NoticePriority.INFO)
     }
 
     fun clearToast() {
-        _toast.value = null
+        dismissNotice()
+    }
+
+    fun dismissNotice() {
+        val next = noticeQueue.removeFirstOrNull()
+        _activeNotice.value = next
+        _toast.value = next?.message
+    }
+
+    private fun inferNoticePriority(msg: String): NoticePriority {
+        val low = msg.lowercase()
+        return when {
+            low.contains("bloquead") || low.contains("aguarde") || low.contains("insuficiente") ||
+                low.contains("limite") || low.contains("requer ") || low.contains("alcance ") ||
+                low.contains("conclua ") || low.contains("não está") || low.contains("somente ") ||
+                low.contains("antes de") || low.contains("primeiro") -> NoticePriority.BLOCKED
+            low.contains("erro") || low.contains("expirou") || low.contains("falhou") ||
+                low.contains("penalidade ativada") || low.contains("recuou") -> NoticePriority.WARNING
+            low.contains("desbloquead") || low.contains("evolução completa") || low.contains("subiu +") ||
+                low.contains("conquistado") || low.contains("portal limpo") || low.contains("comprado") ||
+                low.contains("elixir da vida") || low.contains("derrotado") || low.contains("salvo") ||
+                low.contains("extraída") -> NoticePriority.SUCCESS
+            else -> NoticePriority.INFO
+        }
     }
 
     fun showToast(msg: String) {
-        _toast.value = msg
+        showNotice(msg, inferNoticePriority(msg))
+    }
+
+    fun showNotice(msg: String, priority: NoticePriority) {
+        val clean = msg.trim()
+        if (clean.isEmpty()) return
+        val current = _activeNotice.value
+        // Deduplicate identical active or queued message so repeated taps never flood the UI
+        if (current?.message == clean) return
+        if (noticeQueue.any { it.message == clean }) return
+
+        val notice = SystemNotice(
+            id = nextNoticeId++,
+            message = clean,
+            priority = priority
+        )
+        if (current == null) {
+            _activeNotice.value = notice
+            _toast.value = notice.message
+            return
+        }
+        // Higher-priority success/warning replaces stale lower-priority info/blocked notice immediately
+        if (priority.rank > current.priority.rank && current.priority == NoticePriority.INFO) {
+            _activeNotice.value = notice
+            _toast.value = notice.message
+            return
+        }
+        // Keep queue bounded (max 2 waiting notices) to prevent stale backlog
+        if (priority == NoticePriority.BLOCKED) {
+            noticeQueue.removeAll { it.priority == NoticePriority.BLOCKED }
+        }
+        while (noticeQueue.size >= 2) {
+            noticeQueue.removeFirst()
+        }
+        noticeQueue.addLast(notice)
     }
 
     // --- DAILY ACTIONS ---
@@ -891,7 +971,8 @@ class ErgaSeViewModel(
                 hiddenClassCompleted = true,
                 monarchEvolved = true,
                 activeClassTrial = null,
-                manaLastRegenMs = now
+                manaLastRegenMs = now,
+                unlockedShadowSlots = max(1, cur.strArm.unlockedShadowSlots)
             )
             val tmpState = cur.copy(strArm = tmpStrArm)
             val newMaxMana = ClassRuneSystem.getMaxMana(tmpState)
@@ -919,7 +1000,8 @@ class ErgaSeViewModel(
                 hiddenClassUnlocked = true,
                 hiddenClassCompleted = true,
                 activeClassTrial = null,
-                manaLastRegenMs = now
+                manaLastRegenMs = now,
+                unlockedShadowSlots = max(1, cur.strArm.unlockedShadowSlots)
             )
             val tmpState = cur.copy(strArm = tmpStrArm)
             val newMaxMana = ClassRuneSystem.getMaxMana(tmpState)
@@ -931,7 +1013,7 @@ class ErgaSeViewModel(
             _state.value = updated
             persistState(updated, false)
             _feedback.tryEmit(SystemFeedbackEvent.LevelUp)
-            showToast("Classe Oculta Desbloqueada: Necromante! Atributo roxo MANA liberado ($newMaxMana/$newMaxMana) e +$goldGain Ouro!")
+            showToast("Classe Oculta Desbloqueada: Necromante! MANA, 1º Slot de Sombra e +$goldGain Ouro liberados!")
             return
         }
 
@@ -958,7 +1040,8 @@ class ErgaSeViewModel(
             hiddenClassUnlocked = cur.strArm.hiddenClassUnlocked || reached100,
             hiddenClassCompleted = cur.strArm.hiddenClassCompleted || unlockedNecroNow,
             activeClassTrial = null,
-            manaLastRegenMs = if (unlockedNecroNow) now else cur.strArm.manaLastRegenMs
+            manaLastRegenMs = if (unlockedNecroNow) now else cur.strArm.manaLastRegenMs,
+            unlockedShadowSlots = if (unlockedNecroNow) max(1, cur.strArm.unlockedShadowSlots) else cur.strArm.unlockedShadowSlots
         )
         val tmpState = cur.copy(strArm = tmpStrArm)
         val nextManaCur = if (unlockedNecroNow) ClassRuneSystem.getMaxMana(tmpState) else cur.strArm.manaCurrent
@@ -993,17 +1076,51 @@ class ErgaSeViewModel(
         showToast("$reason Zona de Penalidade ativada (nova tentativa 1h após concluir).")
     }
 
+    fun unlockNextShadowSlot() {
+        val cur = _state.value
+        if (!ClassRuneSystem.hasNecromancer(cur)) {
+            showNotice("Requer o título/classe Necromante para desbloquear slots de Sombra.", NoticePriority.BLOCKED)
+            return
+        }
+        val unlockedCount = ClassRuneSystem.getUnlockedShadowSlots(cur)
+        if (unlockedCount >= ClassRuneSystem.MAX_SHADOW_SLOTS) {
+            showNotice("Todos os 9 slots de Sombra já estão desbloqueados!", NoticePriority.INFO)
+            return
+        }
+        val nextMilestone = ClassRuneSystem.SHADOW_SLOT_MILESTONES.getOrNull(unlockedCount) ?: return
+        val (met, progressLabel) = nextMilestone.checkProgress(cur)
+        if (!met) {
+            showNotice("Slot ${nextMilestone.slotNumber} bloqueado: ${nextMilestone.requirementLabel} ($progressLabel).", NoticePriority.BLOCKED)
+            return
+        }
+        val newCount = (unlockedCount + 1).coerceIn(1, ClassRuneSystem.MAX_SHADOW_SLOTS)
+        mutateAndSync { latest ->
+            latest.copy(
+                strArm = latest.strArm.copy(
+                    unlockedShadowSlots = max(latest.strArm.unlockedShadowSlots, newCount)
+                )
+            )
+        }
+        _feedback.tryEmit(SystemFeedbackEvent.LevelUp)
+        showNotice("${nextMilestone.title} desbloqueado! ($newCount/${ClassRuneSystem.MAX_SHADOW_SLOTS} slots)", NoticePriority.SUCCESS)
+    }
+
     fun toggleEquipShadow(shadowId: String) {
         val cur = _state.value
+        if (!ClassRuneSystem.hasNecromancer(cur)) {
+            showNotice("Sombras bloqueadas! Obtenha a classe Necromante para equipar e invocar sombras.", NoticePriority.BLOCKED)
+            return
+        }
         val target = cur.shadows.firstOrNull { it.id == shadowId } ?: return
         val maxSlots = ClassRuneSystem.getMaxActiveShadows(cur)
         if (!target.equipped && cur.shadows.count { it.equipped } >= maxSlots) {
-            val tip = if (ClassRuneSystem.isManaUnlocked(cur)) {
-                "Aumente sua MANA para carregar mais sombras."
+            val next = ClassRuneSystem.getNextShadowSlotMilestone(cur)
+            val tip = if (next != null) {
+                "Libere o ${next.slotNumber}º slot (${next.requirementLabel})."
             } else {
-                "Desbloqueie Necromante para liberar MANA e carregar mais sombras."
+                "Todos os 9 slots estão ocupados."
             }
-            showToast("Limite atual: $maxSlots sombra(s) ativa(s). $tip")
+            showNotice("Limite atual: $maxSlots/${ClassRuneSystem.MAX_SHADOW_SLOTS} sombra(s) ativa(s). $tip", NoticePriority.BLOCKED)
             return
         }
         mutateAndSync { stateNow ->
@@ -1028,33 +1145,41 @@ class ErgaSeViewModel(
 
     fun selectCompanionShadow(shadowId: String) {
         val cur = _state.value
+        if (!ClassRuneSystem.hasNecromancer(cur)) {
+            showNotice("Sombras bloqueadas! Obtenha Necromante primeiro.", NoticePriority.BLOCKED)
+            return
+        }
         val target = cur.shadows.firstOrNull { it.id == shadowId } ?: return
         if (!target.equipped) {
-            showToast("Equipe a sombra primeiro para selecioná-la como companheira.")
+            showNotice("Equipe a sombra primeiro para selecioná-la como companheira.", NoticePriority.BLOCKED)
             return
         }
         val meta = GameCatalog.findShadowMeta(shadowId)
         mutateAndSync { it.copy(strArm = it.strArm.copy(activeCompanionShadowId = shadowId)) }
         _feedback.tryEmit(SystemFeedbackEvent.Check)
-        showToast("${meta?.name ?: "Sombra"} definida como Companheira de Treino!")
+        showNotice("${meta?.name ?: "Sombra"} definida como Companheira de Treino!", NoticePriority.SUCCESS)
     }
 
     fun activateShadowAid() {
         val cur = _state.value
         val now = System.currentTimeMillis()
         val today = BrasiliaTime.getDateString(now)
+        if (!ClassRuneSystem.hasNecromancer(cur)) {
+            showNotice("Requer Necromante para invocar sombras nos treinos.", NoticePriority.BLOCKED)
+            return
+        }
         if (cur.penaltyMode) {
-            showToast("Conclua a Zona de Penalidade antes de invocar sombras.")
+            showNotice("Conclua a Zona de Penalidade antes de invocar sombras.", NoticePriority.BLOCKED)
             return
         }
         if (cur.strArm.shadowAidActive) {
-            showToast("Sua sombra companheira já está ativa para o próximo treino!")
+            showNotice("Sua sombra companheira já está ativa para o próximo treino!", NoticePriority.INFO)
             return
         }
         val companion = cur.shadows.firstOrNull { it.equipped && it.id == cur.strArm.activeCompanionShadowId }
             ?: cur.shadows.firstOrNull { it.equipped }
         if (companion == null) {
-            showToast("Equipe ao menos 1 sombra para pedir ajuda no treino.")
+            showNotice("Equipe ao menos 1 sombra para pedir ajuda no treino.", NoticePriority.BLOCKED)
             return
         }
         val usesToday = ClassRuneSystem.getShadowUsesToday(cur, today)
@@ -1231,20 +1356,44 @@ class ErgaSeViewModel(
                 )
             )
             ConsumableId.CRYSTAL_SHARD -> base.copy(stats = base.stats.plus(StatKey.FOR, 1).plus(StatKey.AGI, 1))
+            ConsumableId.ELIXIR_OF_LIFE -> {
+                val fullMana = if (manaUnlocked) ClassRuneSystem.getMaxMana(base) else base.strArm.manaCurrent
+                base.copy(
+                    penaltyMode = false,
+                    xp = base.xp + 120 + base.strArm.heldXpBonus,
+                    points = base.points + 2 + base.strArm.heldPoints,
+                    strArm = base.strArm.copy(
+                        fatigueAccum = 0.0,
+                        nextSessionRecovery = false,
+                        heldXpBonus = 0,
+                        heldPoints = 0,
+                        manaCurrent = fullMana,
+                        manaLastRegenMs = if (manaUnlocked) now else base.strArm.manaLastRegenMs
+                    )
+                )
+            }
             ConsumableId.PORTAL_ACCELERATOR, ConsumableId.RIFT_KEY -> base
         }
         val (leveled, gained) = WorkoutEngine.applyLevelUp(modified)
         _state.value = leveled
         persistState(leveled, false)
-        _feedback.tryEmit(if (gained > 0) SystemFeedbackEvent.LevelUp else SystemFeedbackEvent.Check)
+        _feedback.tryEmit(if (gained > 0 || consumable == ConsumableId.ELIXIR_OF_LIFE) SystemFeedbackEvent.LevelUp else SystemFeedbackEvent.Check)
         val effectMsg = when (consumable) {
             ConsumableId.POTION -> "Poção usada! Você saiu da Zona de Penalidade."
             ConsumableId.PURIFIED_WATER -> "Elixir usado: +35 XP e +15 Ouro!"
             ConsumableId.MANA_STONE -> if (manaUnlocked) "Pedra de Mana: +50 XP, +1 Ponto e +40 Mana!" else "Pedra de Mana usada: +50 XP e +1 Ponto de Atributo!"
             ConsumableId.CRYSTAL_SHARD -> "Fragmento usado: +1 FOR e +1 AGI permanentes!"
+            ConsumableId.ELIXIR_OF_LIFE -> {
+                val manaTxt = if (manaUnlocked) ", Mana 100%" else ""
+                val penTxt = if (cur.penaltyMode) ", Penalidade curada" else ""
+                "Elixir da Vida consumido! Fadiga zerada$penTxt$manaTxt, +120 XP e +2 Pontos livres!"
+            }
             ConsumableId.PORTAL_ACCELERATOR, ConsumableId.RIFT_KEY -> ""
         }
-        showToast(if (gained > 0) "$effectMsg Subiu +$gained nível(is)!" else effectMsg)
+        showNotice(
+            if (gained > 0) "$effectMsg Subiu +$gained nível(is)!" else effectMsg,
+            NoticePriority.SUCCESS
+        )
     }
 
     // --- PORTALS & CASTLE ---
@@ -1260,14 +1409,16 @@ class ErgaSeViewModel(
         val baseGold = if (isRed) 140 else 80
         val statGain = if (isRed || diffMult >= 1.5) (if (diffMult >= 2.0) 2 else 1) else 0
         val statKey = StatKey.entries[Random.nextInt(StatKey.entries.size)]
+        val scaledTasks = WorkoutEngine.buildScaledPortalTasks(cur, template, isRed, diffMult)
+        val diffSpec = WorkoutEngine.getPortalDifficultySpec(diffMult)
         val session = ActivePortalSession(
-            name = "${template.title} (${rank.name})",
+            name = "${template.title} (${rank.name} · ${diffSpec.label})",
             boss = template.boss,
-            desc = template.desc,
+            desc = "${template.desc} · ${diffSpec.summary}",
             redPortal = isRed,
             diffMult = diffMult,
-            tasks = template.tasks,
-            checks = List(template.tasks.size) { false },
+            tasks = scaledTasks,
+            checks = List(scaledTasks.size) { false },
             rewardXp = (baseXp * diffMult).roundToInt(),
             rewardGold = (baseGold * diffMult).roundToInt(),
             rewardStatKey = statKey,
@@ -1276,7 +1427,7 @@ class ErgaSeViewModel(
             deadlineMs = now + 60 * 60 * 1000L
         )
         _state.value = cur.copy(activePortal = session)
-        showToast("Portal aberto! Conclua as tarefas em até 1h.")
+        showNotice("Portal aberto (${diffSpec.label})! Conclua as tarefas em até 1h.", NoticePriority.INFO)
     }
 
     fun togglePortalCheck(idx: Int) {
@@ -1323,7 +1474,8 @@ class ErgaSeViewModel(
         var dropMsg = dropTxt
 
         val shadows = withDrop.shadows.toMutableList()
-        if ((session.redPortal || cur.level >= 15) && shadows.size < GameCatalog.ALL_SHADOWS.size && Random.nextFloat() < (if (session.redPortal) 0.65f else 0.35f)) {
+        val hasNecromancer = ClassRuneSystem.hasNecromancer(cur)
+        if (hasNecromancer && shadows.size < GameCatalog.ALL_SHADOWS.size && Random.nextFloat() < (if (session.redPortal) 0.65f else 0.35f)) {
             val nextMeta = GameCatalog.ALL_SHADOWS.firstOrNull { m -> shadows.none { it.id == m.id } }
             if (nextMeta != null) {
                 val maxSh = ClassRuneSystem.getMaxActiveShadows(cur)
@@ -1425,9 +1577,13 @@ class ErgaSeViewModel(
         _raidRoom.value = normalized
         mutateAndSync { it.copy(activeRaidRoom = normalized) }
         viewModelScope.launch {
-            repository.ensureRaidExists(normalized, BrasiliaTime.getWeekKey())
+            repository.ensureRaidExists(
+                normalized,
+                BrasiliaTime.getWeekKey(),
+                _state.value.strArm.guildBossProgressIndex
+            )
         }
-        showToast("Sala de Raid alterada para $normalized.")
+        showNotice("Sala de Raid alterada para $normalized.", NoticePriority.INFO)
     }
 
     fun selectBossTrialOption(index: Int) {
@@ -1547,19 +1703,32 @@ class ErgaSeViewModel(
                     val build = ClassRuneSystem.computeActiveBuildBonuses(cur)
                     val totalXp = (xpReward * (1.0 + mods.intPerXpBonusPct / 100.0)).roundToInt()
                     val totalGold = ((goldReward + mods.intQuestGoldBonus) * (1.0 + build.goldPct / 100.0)).roundToInt()
+                    val raidIdx = raid.bossIndex.toInt().coerceIn(0, GameCatalog.WEEKLY_BOSS_TEMPLATES.lastIndex)
+                    val curProg = cur.strArm.guildBossProgressIndex.coerceIn(0, GameCatalog.WEEKLY_BOSS_TEMPLATES.lastIndex)
+                    val nextBossProg = if (raidIdx == curProg) {
+                        (curProg + 1).coerceAtMost(GameCatalog.WEEKLY_BOSS_TEMPLATES.lastIndex)
+                    } else curProg
+                    val advanced = nextBossProg > curProg
                     val updated = cur.copy(
                         xp = if (cur.penaltyMode) cur.xp else cur.xp + totalXp,
                         gold = cur.gold + totalGold,
                         guildHonor = cur.guildHonor + honorReward,
-                        strArm = if (cur.penaltyMode) cur.strArm.copy(heldXpBonus = cur.strArm.heldXpBonus + totalXp) else cur.strArm
+                        strArm = cur.strArm.copy(
+                            heldXpBonus = if (cur.penaltyMode) cur.strArm.heldXpBonus + totalXp else cur.strArm.heldXpBonus,
+                            guildBossProgressIndex = nextBossProg
+                        )
                     )
                     val (leveled, gained) = WorkoutEngine.applyLevelUp(updated)
                     _state.value = leveled
                     persistState(leveled, false)
-                    _feedback.tryEmit(if (gained > 0) SystemFeedbackEvent.LevelUp else SystemFeedbackEvent.Check)
+                    _feedback.tryEmit(if (gained > 0 || advanced) SystemFeedbackEvent.LevelUp else SystemFeedbackEvent.Check)
                     val lvlMsg = if (gained > 0) " Subiu +$gained nível(is)!" else ""
+                    val bossMsg = if (advanced) {
+                        val nextBossName = GameCatalog.WEEKLY_BOSS_TEMPLATES[nextBossProg].name
+                        " · Próximo Boss liberado: #${nextBossProg + 1} $nextBossName!"
+                    } else ""
                     val xpTag = if (cur.penaltyMode) "+$totalXp XP (retido)" else "+$totalXp XP"
-                    showToast("Recompensa resgatada: $xpTag, +$totalGold Ouro, +$honorReward Honra!$lvlMsg")
+                    showNotice("Recompensa resgatada: $xpTag, +$totalGold Ouro, +$honorReward Honra!$lvlMsg$bossMsg", NoticePriority.SUCCESS)
                 }
                 .onFailure { err ->
                     showToast(err.localizedMessage ?: "Erro ao resgatar recompensa.")

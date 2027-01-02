@@ -181,13 +181,13 @@ object ProfileCustomization {
         ),
         ProfileBannerDef(
             id = "banner_demon_hunter",
-            name = "Arsenal Demoníaco",
+            name = "Caçador de Demônios",
             unlockLabel = "Título: Caçador de Demônios",
             rarityLabel = "Lendária",
-            drawableRes = R.drawable.img_shop_banner_1798660577374,
-            accentHex = 0xFFFACC15,
-            fallbackStartHex = 0xFF2B1F06,
-            fallbackEndHex = 0xFF05060D,
+            drawableRes = R.drawable.img_banner_demon_hunter_1798857916626,
+            accentHex = 0xFFFB7185,
+            fallbackStartHex = 0xFF3A0912,
+            fallbackEndHex = 0xFF07050A,
             requiredTitleId = "title_demon_hunter"
         ),
         ProfileBannerDef(

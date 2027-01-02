@@ -247,7 +247,7 @@ class ErgaSeRepository(private val db: FirebaseFirestore) {
         }
     }
 
-    suspend fun ensureRaidExists(roomCode: String, weekKey: String): Result<Unit> {
+    suspend fun ensureRaidExists(roomCode: String, weekKey: String, bossIndex: Int = 0): Result<Unit> {
         val raidId = WorkoutEngine.getRaidId(roomCode, weekKey)
         val path = "raids/$raidId"
         return try {
@@ -255,7 +255,8 @@ class ErgaSeRepository(private val db: FirebaseFirestore) {
             val ref = db.collection("raids").document(raidId)
             val snap = ref.get().await()
             if (!snap.exists()) {
-                val data = WorkoutEngine.createRaidTemplateForWeek(roomCode, weekKey, 0, uid).toMutableMap()
+                val safeIdx = bossIndex.coerceIn(0, GameCatalog.WEEKLY_BOSS_TEMPLATES.lastIndex)
+                val data = WorkoutEngine.createRaidTemplateForWeek(roomCode, weekKey, safeIdx, uid).toMutableMap()
                 data["createdAt"] = FieldValue.serverTimestamp()
                 data["updatedAt"] = FieldValue.serverTimestamp()
                 ref.set(data).await()
@@ -458,7 +459,8 @@ class ErgaSeRepository(private val db: FirebaseFirestore) {
             "mana_stone" to 0,
             "crystal_shard" to 0,
             "portal_accelerator" to 0,
-            "rift_key" to 0
+            "rift_key" to 0,
+            "elixir_of_life" to 0
         )
         val shadowsRaw = (data["shadows"] as? List<*>)?.mapNotNull { entry ->
             (entry as? Map<*, *>)?.let { ShadowUnit.fromRawMap(it) }

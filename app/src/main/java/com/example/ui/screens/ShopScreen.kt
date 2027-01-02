@@ -333,7 +333,9 @@ private fun ShopItemCard(
         else -> sys.border
     }
 
-    SystemWindowCard {
+    SystemWindowCard(
+        borderColor = if (item.rarity == com.example.data.ItemRarity.LEGENDARY) Color(item.rarity.colorHex).copy(alpha = 0.72f) else sys.border
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,

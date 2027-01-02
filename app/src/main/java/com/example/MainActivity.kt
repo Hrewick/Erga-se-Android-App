@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
@@ -271,7 +272,7 @@ private fun ErgaSeAuthenticatedShell(
     LaunchedEffect(syncState) {
         onSyncReadyChanged(syncState !is UiSyncState.Loading)
     }
-    val toast by viewModel.toast.collectAsStateWithLifecycle()
+    val activeNotice by viewModel.activeNotice.collectAsStateWithLifecycle()
     val nowMs by viewModel.nowMs.collectAsStateWithLifecycle()
     val restSecondsLeft by viewModel.restSecondsLeft.collectAsStateWithLifecycle()
     val restLabel by viewModel.restLabel.collectAsStateWithLifecycle()
@@ -351,10 +352,11 @@ private fun ErgaSeAuthenticatedShell(
         }
     }
 
-    LaunchedEffect(toast) {
-        if (toast != null) {
-            delay(3200L)
-            viewModel.clearToast()
+    LaunchedEffect(activeNotice?.id) {
+        val current = activeNotice
+        if (current != null) {
+            delay(current.durationMs)
+            viewModel.dismissNotice()
         }
     }
 
@@ -441,6 +443,7 @@ private fun ErgaSeAuthenticatedShell(
                                     onToggleShadow = viewModel::toggleEquipShadow,
                                     onSelectCompanionShadow = viewModel::selectCompanionShadow,
                                     onActivateShadowAid = viewModel::activateShadowAid,
+                                    onUnlockShadowSlot = viewModel::unlockNextShadowSlot,
                                     onToggleEquipRune = viewModel::toggleEquipRune,
                                     onSellRune = viewModel::sellRune,
                                     onStartClassTrial = viewModel::startClassTrial,
@@ -500,9 +503,13 @@ private fun ErgaSeAuthenticatedShell(
             }
 
             SystemToastOverlay(
-                message = toast,
+                message = activeNotice?.message,
+                priority = activeNotice?.priority ?: com.example.viewmodel.NoticePriority.INFO,
+                onDismiss = viewModel::dismissNotice,
                 modifier = Modifier
-                    .align(Alignment.TopCenter)
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = if (showAccount) 16.dp else 86.dp)
             )
         }
     }

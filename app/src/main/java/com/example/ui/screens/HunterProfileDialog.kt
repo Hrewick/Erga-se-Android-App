@@ -134,7 +134,20 @@ fun HunterProfileDialog(
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .matchParentSize()
-                            .alpha(0.45f)
+                            .alpha(0.48f)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(
+                                        sys.panelElevated.copy(alpha = 0.80f),
+                                        sys.panelElevated.copy(alpha = 0.45f),
+                                        Color.Transparent
+                                    )
+                                )
+                            )
                     )
                     Box(
                         modifier = Modifier

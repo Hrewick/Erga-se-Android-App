@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -36,10 +37,13 @@ import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Assessment
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Cyclone
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MonetizationOn
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Storefront
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.outlined.Assessment
 import androidx.compose.material.icons.outlined.Cyclone
 import androidx.compose.material.icons.outlined.Shield
@@ -491,42 +495,72 @@ fun ErgaSeBottomBar(
 @Composable
 fun SystemToastOverlay(
     message: String?,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    priority: com.example.viewmodel.NoticePriority = com.example.viewmodel.NoticePriority.INFO,
+    onDismiss: () -> Unit = {}
 ) {
     val sys = LocalSystemColors.current
+    val borderColor = when (priority) {
+        com.example.viewmodel.NoticePriority.SUCCESS -> sys.success
+        com.example.viewmodel.NoticePriority.WARNING -> sys.gold
+        com.example.viewmodel.NoticePriority.BLOCKED -> sys.danger.copy(alpha = 0.85f)
+        com.example.viewmodel.NoticePriority.INFO -> sys.accent.copy(alpha = 0.78f)
+    }
+    val iconVec = when (priority) {
+        com.example.viewmodel.NoticePriority.SUCCESS -> androidx.compose.material.icons.Icons.Filled.CheckCircle
+        com.example.viewmodel.NoticePriority.WARNING -> androidx.compose.material.icons.Icons.Filled.Warning
+        com.example.viewmodel.NoticePriority.BLOCKED -> androidx.compose.material.icons.Icons.Filled.Lock
+        com.example.viewmodel.NoticePriority.INFO -> Icons.Filled.AutoAwesome
+    }
     AnimatedVisibility(
         visible = message != null,
-        enter = slideInVertically { -it } + fadeIn(),
-        exit = slideOutVertically { -it } + fadeOut(),
+        enter = slideInVertically { it / 2 } + fadeIn(),
+        exit = slideOutVertically { it / 2 } + fadeOut(),
         modifier = modifier
     ) {
         if (message != null) {
             Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = sys.panelElevated,
-                border = BorderStroke(1.dp, sys.accent.copy(alpha = 0.7f)),
-                tonalElevation = 6.dp,
+                shape = RoundedCornerShape(14.dp),
+                color = sys.panelElevated.copy(alpha = 0.96f),
+                border = BorderStroke(1.2.dp, borderColor),
+                shadowElevation = 6.dp,
                 modifier = Modifier
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .padding(horizontal = 14.dp, vertical = 6.dp)
                     .fillMaxWidth()
+                    .widthIn(max = 520.dp)
+                    .clickable(onClick = onDismiss)
+                    .testTag("system_toast_banner")
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                    modifier = Modifier.padding(start = 12.dp, end = 2.dp, top = 6.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.AutoAwesome,
+                        imageVector = iconVec,
                         contentDescription = null,
-                        tint = sys.accent,
+                        tint = borderColor,
                         modifier = Modifier.size(18.dp)
                     )
                     Text(
                         text = message,
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodySmall,
                         color = Color.White,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.testTag("system_toast_dismiss")
+                    ) {
+                        Icon(
+                            imageVector = androidx.compose.material.icons.Icons.Filled.Close,
+                            contentDescription = "Dispensar aviso",
+                            tint = sys.textMuted,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             }
         }
