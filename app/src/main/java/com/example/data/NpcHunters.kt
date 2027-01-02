@@ -31,7 +31,11 @@ object NpcHunters {
             power = 520L,
             streak = 142L,
             shadowsCount = 0L,
-            friendCode = "NPC-CHA"
+            friendCode = "NPC-CHA",
+            frameId = "frame_abyss_70",
+            bannerId = "banner_arena_init",
+            equippedTitle = "A Dançarina da Lâmina",
+            bioQuote = "Não vou deixar você carregar tudo sozinho. Me mostre o ritmo da sua lâmina."
         ),
         title = "A Dançarina da Lâmina",
         guildRole = "Vice-Mestre · Guilda Hunters",
@@ -64,7 +68,11 @@ object NpcHunters {
             power = 128L,
             streak = 64L,
             shadowsCount = 0L,
-            friendCode = "NPC-YOO"
+            friendCode = "NPC-YOO",
+            frameId = "frame_steel_10",
+            bannerId = "banner_abyss_default",
+            equippedTitle = "Escudo Leal da Ahjin",
+            bioQuote = "Pode contar comigo, chefe! Mesmo contra monstros gigantes, eu vou segurar a linha de frente."
         ),
         title = "Escudo Leal da Ahjin",
         guildRole = "Vice-Mestre · Guilda Ahjin",

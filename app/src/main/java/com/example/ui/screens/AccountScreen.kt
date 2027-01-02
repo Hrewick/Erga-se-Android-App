@@ -33,8 +33,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PhotoCamera
@@ -63,17 +65,24 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
 import com.example.notifications.WorkoutReminderManager
 import com.example.ui.util.AvatarImageUtils
 import kotlinx.coroutines.launch
@@ -85,6 +94,7 @@ import com.example.data.ExerciseToggle
 import com.example.data.GameCatalog
 import com.example.data.LocomotionPreference
 import com.example.data.PlayerGameState
+import com.example.data.ProfileCustomization
 import com.example.data.UiSyncState
 import com.example.data.WorkoutEngine
 import com.example.ui.components.HunterAvatar
@@ -105,6 +115,9 @@ fun AccountScreen(
     onUpdatePhoto: (String) -> Unit,
     onResetPhoto: () -> Unit,
     onSelectAvatarPreset: (String) -> Unit,
+    onSelectFrame: (String) -> Unit,
+    onSelectBanner: (String) -> Unit,
+    onSelectBioQuote: (String) -> Unit,
     onUpdateEquipment: (EquipmentConfig, Int, EndurancePreference, LocomotionPreference, Set<String>) -> Unit,
     onSetMusicEnabled: (Boolean) -> Unit,
     onSetMusicVolume: (Float) -> Unit,
@@ -218,99 +231,183 @@ fun AccountScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 item {
-                    SystemWindowCard(borderColor = sys.accent.copy(alpha = 0.6f)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    val activeFrame = ProfileCustomization.findFrame(state.strArm.selectedFrameId)
+                    val activeBanner = ProfileCustomization.findBanner(state.strArm.selectedBannerId)
+                    val activeBio = ProfileCustomization.findBioQuote(state.strArm.bioQuoteId)
+                    val equippedTitleName = GameCatalog.findItem(state.equipped.title)?.name ?: "O Mais Fraco"
+                    val isPreviewMode = LocalInspectionMode.current
+                    val previewBannerPainter = if (isPreviewMode) painterResource(activeBanner.drawableRes) else null
+                    val bannerAccent = Color(activeBanner.accentHex)
+
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = sys.panel,
+                        border = BorderStroke(1.dp, bannerAccent.copy(alpha = 0.6f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(
+                                    Brush.linearGradient(
+                                        listOf(
+                                            Color(activeBanner.fallbackStartHex),
+                                            Color(activeBanner.fallbackEndHex)
+                                        )
+                                    )
+                                )
                         ) {
+                            AsyncImage(
+                                model = activeBanner.drawableRes,
+                                contentDescription = null,
+                                placeholder = previewBannerPainter,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .alpha(0.38f)
+                            )
                             Box(
                                 modifier = Modifier
-                                    .size(64.dp)
-                                    .clickable(enabled = !isProcessingPhoto) {
-                                        photoPickerLauncher.launch(
-                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                    .matchParentSize()
+                                    .background(
+                                        Brush.verticalGradient(
+                                            listOf(
+                                                Color(0x55050A18),
+                                                sys.backgroundBottom.copy(alpha = 0.80f),
+                                                sys.backgroundBottom.copy(alpha = 0.94f)
+                                            )
                                         )
-                                    }
-                                    .testTag("change_avatar_box"),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                HunterAvatar(
-                                    photoUrl = state.photoUrl,
-                                    avatarPresetId = state.avatarPreset,
-                                    name = state.name,
-                                    size = 60.dp
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.BottomEnd)
-                                        .size(22.dp)
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(sys.accent)
-                                        .border(1.dp, sys.backgroundBottom, RoundedCornerShape(6.dp)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.PhotoCamera,
-                                        contentDescription = stringResource(R.string.cd_change_photo),
-                                        tint = Color(0xFF04111F),
-                                        modifier = Modifier.size(13.dp)
                                     )
-                                }
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(state.name, style = MaterialTheme.typography.titleMedium, color = Color.White)
-                                Text(
-                                    text = userEmail.ifBlank { "Conta Google conectada" },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = sys.textMuted
-                                )
-                                Spacer(Modifier.height(4.dp))
+                            )
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(14.dp)
+                            ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
-                                    OnlineStatusDot(online = syncState !is UiSyncState.Error)
+                                    Box(
+                                        modifier = Modifier
+                                            .size(72.dp)
+                                            .clickable(enabled = !isProcessingPhoto) {
+                                                photoPickerLauncher.launch(
+                                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                                )
+                                            }
+                                            .testTag("change_avatar_box"),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        HunterAvatar(
+                                            photoUrl = state.photoUrl,
+                                            avatarPresetId = state.avatarPreset,
+                                            name = state.name,
+                                            size = 60.dp,
+                                            frameId = activeFrame.id
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.BottomEnd)
+                                                .size(22.dp)
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(sys.accent)
+                                                .border(1.dp, sys.backgroundBottom, RoundedCornerShape(6.dp)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.PhotoCamera,
+                                                contentDescription = stringResource(R.string.cd_change_photo),
+                                                tint = Color(0xFF04111F),
+                                                modifier = Modifier.size(13.dp)
+                                            )
+                                        }
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(state.name, style = MaterialTheme.typography.titleMedium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(
+                                            text = "«$equippedTitleName»",
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = bannerAccent,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = userEmail.ifBlank { "Conta Google conectada" },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = Color(0xFFCBD5E1),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Spacer(Modifier.height(4.dp))
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            OnlineStatusDot(online = syncState !is UiSyncState.Error)
+                                            Text(
+                                                text = when (syncState) {
+                                                    UiSyncState.Loading -> "Carregando..."
+                                                    UiSyncState.Syncing -> "Sincronizando..."
+                                                    UiSyncState.Synced -> "Sincronizado com o Google"
+                                                    is UiSyncState.Error -> syncState.message
+                                                },
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = if (syncState is UiSyncState.Error) sys.danger else sys.success,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+
+                                Spacer(Modifier.height(8.dp))
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = sys.backgroundBottom.copy(alpha = 0.65f),
+                                    border = BorderStroke(1.dp, sys.border.copy(alpha = 0.6f)),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
                                     Text(
-                                        text = when (syncState) {
-                                            UiSyncState.Loading -> "Carregando..."
-                                            UiSyncState.Syncing -> "Sincronizando..."
-                                            UiSyncState.Synced -> "Sincronizado com o Google"
-                                            is UiSyncState.Error -> syncState.message
-                                        },
+                                        text = "“${activeBio.text}”",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = if (syncState is UiSyncState.Error) sys.danger else sys.success,
+                                        fontStyle = FontStyle.Italic,
+                                        color = Color(0xFFE2E8F0),
                                         maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
                                     )
                                 }
-                            }
-                        }
 
-                        Spacer(Modifier.height(12.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(
-                                onClick = onSyncNow,
-                                colors = ButtonDefaults.buttonColors(containerColor = sys.accent, contentColor = Color(0xFF04111F)),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp)
-                                    .testTag("sync_now_button")
-                            ) {
-                                Icon(Icons.Filled.CloudSync, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Sincronizar", fontWeight = FontWeight.Bold)
-                            }
-                            OutlinedButton(
-                                onClick = {
-                                    clipboard.setText(AnnotatedString(friendCode))
-                                    onShowToast("Código $friendCode copiado!")
-                                },
-                                border = BorderStroke(1.dp, sys.border),
-                                modifier = Modifier.height(48.dp)
-                            ) {
-                                Icon(Icons.Filled.ContentCopy, contentDescription = null, tint = sys.accent, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text(friendCode, fontFamily = JetBrainsMonoFontFamily, color = sys.accent, fontSize = 11.sp)
+                                Spacer(Modifier.height(10.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Button(
+                                        onClick = onSyncNow,
+                                        colors = ButtonDefaults.buttonColors(containerColor = sys.accent, contentColor = Color(0xFF04111F)),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(48.dp)
+                                            .testTag("sync_now_button")
+                                    ) {
+                                        Icon(Icons.Filled.CloudSync, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("Sincronizar", fontWeight = FontWeight.Bold)
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            clipboard.setText(AnnotatedString(friendCode))
+                                            onShowToast("Código $friendCode copiado!")
+                                        },
+                                        border = BorderStroke(1.dp, sys.border),
+                                        modifier = Modifier.height(48.dp)
+                                    ) {
+                                        Icon(Icons.Filled.ContentCopy, contentDescription = null, tint = sys.accent, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(friendCode, fontFamily = JetBrainsMonoFontFamily, color = sys.accent, fontSize = 11.sp)
+                                    }
+                                }
                             }
                         }
                     }
@@ -396,6 +493,266 @@ fun AccountScreen(
                                         style = MaterialTheme.typography.labelLarge,
                                         fontSize = 11.sp
                                     )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                item {
+                    val isPreviewMode = LocalInspectionMode.current
+                    SystemWindowCard(borderColor = sys.accent.copy(alpha = 0.45f)) {
+                        SystemHeaderRow(title = "[MOLDURAS DO AVATAR]", badge = "A CADA 10 NV.")
+                        Text(
+                            text = "Molduras finas exibidas ao redor da foto sem cobrir o rosto. Visíveis para amigos no ranking.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = sys.textMuted
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            items(ProfileCustomization.FRAMES, key = { it.id }) { frame ->
+                                val unlocked = ProfileCustomization.isFrameUnlocked(frame, state.level)
+                                val selected = state.strArm.selectedFrameId == frame.id
+                                val frameAccent = Color(frame.primaryHex)
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (selected) frameAccent.copy(alpha = 0.14f) else sys.backgroundBottom.copy(alpha = 0.72f),
+                                    border = BorderStroke(
+                                        width = if (selected) 2.dp else 1.dp,
+                                        color = if (selected) frameAccent else sys.border.copy(alpha = if (unlocked) 0.8f else 0.45f)
+                                    ),
+                                    modifier = Modifier
+                                        .width(114.dp)
+                                        .clickable { onSelectFrame(frame.id) }
+                                        .testTag("frame_option_${frame.id}")
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            HunterAvatar(
+                                                photoUrl = state.photoUrl,
+                                                avatarPresetId = state.avatarPreset,
+                                                name = state.name,
+                                                size = 42.dp,
+                                                frameId = frame.id
+                                            )
+                                            if (!unlocked) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(20.dp)
+                                                        .align(Alignment.BottomEnd)
+                                                        .clip(RoundedCornerShape(6.dp))
+                                                        .background(sys.backgroundBottom.copy(alpha = 0.92f))
+                                                        .border(1.dp, sys.border, RoundedCornerShape(6.dp)),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Filled.Lock,
+                                                        contentDescription = "Moldura bloqueada",
+                                                        tint = sys.textMuted,
+                                                        modifier = Modifier.size(11.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        Text(
+                                            text = frame.name,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (unlocked) Color.White else sys.textMuted,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            fontSize = 11.sp
+                                        )
+                                        Text(
+                                            text = if (unlocked) frame.rarityLabel else "Nv. ${frame.requiredLevel} · ${frame.rarityLabel}",
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            fontSize = 9.sp,
+                                            color = if (selected) frameAccent else if (unlocked) frameAccent.copy(alpha = 0.85f) else sys.textMuted,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        Spacer(Modifier.height(16.dp))
+                        SystemHeaderRow(title = "[BANNERS DO CARTÃO]", badge = "PÚBLICO")
+                        Text(
+                            text = "Comece com 2 banners liberados. Desbloqueie os demais com Títulos conquistados ou Classe Oculta.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = sys.textMuted
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            items(ProfileCustomization.BANNERS, key = { it.id }) { banner ->
+                                val unlocked = ProfileCustomization.isBannerUnlocked(banner, state)
+                                val selected = state.strArm.selectedBannerId == banner.id
+                                val bannerColor = Color(banner.accentHex)
+                                val thumbPainter = if (isPreviewMode) painterResource(banner.drawableRes) else null
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = sys.backgroundBottom.copy(alpha = 0.8f),
+                                    border = BorderStroke(
+                                        width = if (selected) 2.dp else 1.dp,
+                                        color = if (selected) bannerColor else sys.border.copy(alpha = if (unlocked) 0.8f else 0.45f)
+                                    ),
+                                    modifier = Modifier
+                                        .width(168.dp)
+                                        .clickable { onSelectBanner(banner.id) }
+                                        .testTag("banner_option_${banner.id}")
+                                ) {
+                                    Column {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(64.dp)
+                                                .background(
+                                                    Brush.linearGradient(
+                                                        listOf(
+                                                            Color(banner.fallbackStartHex),
+                                                            Color(banner.fallbackEndHex)
+                                                        )
+                                                    )
+                                                )
+                                        ) {
+                                            AsyncImage(
+                                                model = banner.drawableRes,
+                                                contentDescription = banner.name,
+                                                placeholder = thumbPainter,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .alpha(if (unlocked) 0.72f else 0.28f)
+                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .matchParentSize()
+                                                    .background(
+                                                        Brush.verticalGradient(
+                                                            listOf(Color.Transparent, sys.backgroundBottom.copy(alpha = 0.7f))
+                                                        )
+                                                    )
+                                            )
+                                            Surface(
+                                                shape = RoundedCornerShape(5.dp),
+                                                color = sys.backgroundBottom.copy(alpha = 0.78f),
+                                                border = BorderStroke(0.5.dp, bannerColor.copy(alpha = 0.7f)),
+                                                modifier = Modifier
+                                                    .align(Alignment.TopStart)
+                                                    .padding(6.dp)
+                                            ) {
+                                                Text(
+                                                    text = banner.rarityLabel,
+                                                    fontFamily = JetBrainsMonoFontFamily,
+                                                    fontSize = 8.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = bannerColor,
+                                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                            if (selected) {
+                                                Icon(
+                                                    imageVector = Icons.Filled.CheckCircle,
+                                                    contentDescription = "Equipado",
+                                                    tint = bannerColor,
+                                                    modifier = Modifier
+                                                        .align(Alignment.TopEnd)
+                                                        .padding(6.dp)
+                                                        .size(18.dp)
+                                                )
+                                            } else if (!unlocked) {
+                                                Icon(
+                                                    imageVector = Icons.Filled.Lock,
+                                                    contentDescription = "Bloqueado",
+                                                    tint = Color(0xFFE2E8F0),
+                                                    modifier = Modifier
+                                                        .align(Alignment.Center)
+                                                        .size(20.dp)
+                                                )
+                                            }
+                                        }
+                                        Column(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                                        ) {
+                                            Text(
+                                                text = banner.name,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (unlocked) Color.White else sys.textMuted,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = if (unlocked) {
+                                                    if (selected) "Em uso" else "Desbloqueado"
+                                                } else {
+                                                    banner.unlockLabel
+                                                },
+                                                fontFamily = JetBrainsMonoFontFamily,
+                                                fontSize = 9.sp,
+                                                color = if (selected) bannerColor else sys.textMuted,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Spacer(Modifier.height(16.dp))
+                        SystemHeaderRow(title = "[BIOGRAFIA DO CARTÃO]", badge = "FRASES")
+                        Text(
+                            text = "Escolha uma frase icônica exibida quando amigos visitarem seu perfil.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = sys.textMuted
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            ProfileCustomization.BIO_QUOTES.forEach { quote ->
+                                val selected = state.strArm.bioQuoteId == quote.id
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (selected) sys.accent.copy(alpha = 0.14f) else sys.backgroundBottom.copy(alpha = 0.65f),
+                                    border = BorderStroke(
+                                        width = if (selected) 1.5.dp else 1.dp,
+                                        color = if (selected) sys.accent else sys.border.copy(alpha = 0.65f)
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp)
+                                        .clickable { onSelectBioQuote(quote.id) }
+                                        .testTag("bio_option_${quote.id}")
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text(
+                                            text = "“${quote.text}”",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontStyle = FontStyle.Italic,
+                                            color = if (selected) Color.White else Color(0xFFCBD5E1),
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        if (selected) {
+                                            Icon(
+                                                imageVector = Icons.Filled.CheckCircle,
+                                                contentDescription = "Biografia selecionada",
+                                                tint = sys.accent,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }

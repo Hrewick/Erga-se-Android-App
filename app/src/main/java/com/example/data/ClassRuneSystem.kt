@@ -28,7 +28,7 @@ enum class ExerciseToggle(
     RUN("run", "Corrida", isStrength = false, isEndurance = true, specialtyTag = "AGI/VIT"),
     JUMPING_JACK("jumping_jack", "Polichinelo", isStrength = false, isEndurance = true, specialtyTag = "AGI/SEN"),
     PLANK("plank", "Prancha", isStrength = false, isEndurance = true, specialtyTag = "VIT/SEN"),
-    CARRY("carry", "Carries / Lastro", isStrength = true, isEndurance = true, specialtyTag = "FOR/VIT"),
+    CARRY("carry", "Transporte de Carga", isStrength = true, isEndurance = true, specialtyTag = "FOR/VIT"),
     ROW("row", "Remada", isStrength = true, isEndurance = false, specialtyTag = "FOR/SEN"),
     LUNGE("lunge", "Afundo / Búlgaro", isStrength = true, isEndurance = true, specialtyTag = "AGI/FOR");
 
@@ -125,7 +125,7 @@ data class BuildBonuses(
         if (dropPct > 0) parts.add("+${dropPct.roundToInt()}% drop")
         if (bossDmgPct > 0) parts.add("+${bossDmgPct.roundToInt()}% Boss")
         if (isoBonusSec > 0) parts.add("+${isoBonusSec}s iso")
-        if (carryDistBonusM > 0) parts.add("+${carryDistBonusM}m carry")
+        if (carryDistBonusM > 0) parts.add("+${carryDistBonusM}m transp.")
         if (shadowXpPct > 0) parts.add("+${shadowXpPct.roundToInt()}% XP sombras")
         if (extraShadowSlot > 0) parts.add("+$extraShadowSlot slot sombra")
         if (penaltyShieldPct > 0) parts.add("-${penaltyShieldPct.roundToInt()}% vol. penal.")
@@ -319,7 +319,7 @@ object ClassRuneSystem {
             name = "Tanque",
             minPoints = 62,
             specialtyLabel = "VIT + FOR · Resistência & Carga",
-            desc = "-12% fadiga, +6% carga, +10m carry e +5 VIT/+3 FOR.",
+            desc = "-12% fadiga, +6% carga, +10m transporte e +5 VIT/+3 FOR.",
             bonuses = BuildBonuses(
                 fatigueCutPct = 12.0,
                 loadPct = 6.0,
@@ -444,7 +444,7 @@ object ClassRuneSystem {
             name = "Corrida",
             rarity = ItemRarity.COMMON,
             price = 210,
-            desc = "-12s descanso entre séries e +10m nos carries/corridas.",
+            desc = "-12s descanso entre séries e +10m nos transportes/corridas.",
             bonuses = BuildBonuses(restCutSec = 12, carryDistBonusM = 10, flatStats = mapOf(StatKey.AGI to 2))
         ),
         RuneDef(
@@ -663,7 +663,7 @@ object ClassRuneSystem {
                 ExerciseToggle.SQUAT -> "Força ${i + 1}: Agachamento Controlado$dbLoad"
                 ExerciseToggle.PULLUP -> "Força ${i + 1}: Barra Fixa / Puxada Estrita"
                 ExerciseToggle.ROW -> "Força ${i + 1}: Remada Pesada$dbLoad"
-                ExerciseToggle.CARRY -> "Força ${i + 1}: Farmer Carry Travado$dbLoad"
+                ExerciseToggle.CARRY -> "Força ${i + 1}: Caminhada com Carga Travada$dbLoad"
                 ExerciseToggle.LUNGE -> "Força ${i + 1}: Afundo / Búlgaro Firme$dbLoad"
                 else -> "Força ${i + 1}: ${ex.label}"
             }
@@ -701,7 +701,7 @@ object ClassRuneSystem {
                 ExerciseToggle.RUN -> "Resistência ${i + 1}: Corrida / Shuttle Contínuo"
                 ExerciseToggle.JUMPING_JACK -> "Resistência ${i + 1}: Polichinelo Ritmado"
                 ExerciseToggle.PLANK -> "Resistência ${i + 1}: Prancha RKC Isométrica"
-                ExerciseToggle.CARRY -> "Resistência ${i + 1}: Carry Contínuo de Fôlego$dbLoad"
+                ExerciseToggle.CARRY -> "Resistência ${i + 1}: Transporte Contínuo de Fôlego$dbLoad"
                 ExerciseToggle.SQUAT -> "Resistência ${i + 1}: Agachamento Contínuo"
                 ExerciseToggle.LUNGE -> "Resistência ${i + 1}: Afundo Alternado Contínuo"
                 else -> "Resistência ${i + 1}: ${ex.label}"

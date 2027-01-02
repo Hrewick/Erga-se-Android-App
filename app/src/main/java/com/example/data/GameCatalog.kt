@@ -13,8 +13,8 @@ object GameCatalog {
     val RANKS = listOf(
         RankDef("E", "Rank E", 1, 10, 3, "Séries retas 3–5×5–8. Conclua 3 Missões/Portais Rank E para despertar para o Rank D."),
         RankDef("D", "Rank D", 11, 20, 6, "Libera Top Set simples (RPE 7–8). Conclua 6 desafios para avançar ao Rank C."),
-        RankDef("C", "Rank C", 21, 30, 10, "Libera Rest-Pause (1×) e Carries curtos. Conclua 10 desafios para atingir o Rank B (Prova de Classe no Nv.40)."),
-        RankDef("B", "Rank B", 31, 40, 15, "Libera Clusters curtos e Suitcase Carry. Conclua 15 desafios para evoluir ao Rank A."),
+        RankDef("C", "Rank C", 21, 30, 10, "Libera Rest-Pause (1×) e Transporte de Carga curto. Conclua 10 desafios para atingir o Rank B (Prova de Classe no Nv.40)."),
+        RankDef("B", "Rank B", 31, 40, 15, "Libera Clusters curtos e Transporte Unilateral. Conclua 15 desafios para evoluir ao Rank A."),
         RankDef("A", "Rank A", 41, 50, 20, "Libera Clusters 4–5×[5×1] e Top Set + Back-off. Conclua 20 desafios para ascender ao Rank S."),
         RankDef("S", "Rank S", 51, 120, 999, "Ápice STR–ARM: Clusters pesados, Wave Loading, Isometrias de pico e One-Arm estável.")
     )
@@ -32,9 +32,9 @@ object GameCatalog {
         CatalogItem("igris_armor", "equipment", EquipSlot.ARMOR, "Armadura Carmesim", 360, mapOf(StatKey.VIT to 6, StatKey.FOR to 2), "+6 VIT, +2 FOR.", ItemRarity.RARE),
         CatalogItem("monarch_armor", "equipment", EquipSlot.ARMOR, "Armadura do Monarca", 950, mapOf(StatKey.VIT to 12, StatKey.INT to 6), "+12 VIT, +6 INT.", ItemRarity.LEGENDARY),
         CatalogItem("demon_ring", "equipment", EquipSlot.ACCESSORY, "Anel do Lorde Demônio", 500, mapOf(StatKey.INT to 6, StatKey.SEN to 5), "+6 INT (+Ouro), +5 SEN.", ItemRarity.EPIC),
-        CatalogItem("title_wolf_slayer", "title", EquipSlot.TITLE, "Assassino de Lobos", 180, mapOf(StatKey.AGI to 3, StatKey.SEN to 2), "+3 AGI, +2 SEN · +8% dano Boss · +4% drop em Portais.", ItemRarity.RARE),
-        CatalogItem("title_adversity", "title", EquipSlot.TITLE, "Aquele que Superou a Adversidade", 620, mapOf(StatKey.VIT to 6, StatKey.FOR to 4), "+6 VIT, +4 FOR · -10% fadiga · +8% XP · -15% vol. Penalidade.", ItemRarity.EPIC),
-        CatalogItem("title_demon_hunter", "title", EquipSlot.TITLE, "Caçador de Demônios", 1150, mapOf(StatKey.FOR to 8, StatKey.INT to 6, StatKey.SEN to 4), "+8 FOR, +6 INT, +4 SEN · +15% dano Boss · +12% Ouro · +8% drop.", ItemRarity.LEGENDARY)
+        CatalogItem("title_wolf_slayer", "title", EquipSlot.TITLE, "Assassino de Lobos", 650, mapOf(StatKey.AGI to 3, StatKey.SEN to 2), "+3 AGI, +2 SEN · +8% dano Boss · +4% drop · Banner exclusivo.", ItemRarity.RARE),
+        CatalogItem("title_adversity", "title", EquipSlot.TITLE, "Aquele que Superou a Adversidade", 1800, mapOf(StatKey.VIT to 6, StatKey.FOR to 4), "+6 VIT, +4 FOR · -10% fadiga · +8% XP · -15% Penal. · Banner exclusivo.", ItemRarity.EPIC),
+        CatalogItem("title_demon_hunter", "title", EquipSlot.TITLE, "Caçador de Demônios", 3800, mapOf(StatKey.FOR to 8, StatKey.INT to 6, StatKey.SEN to 4), "+8 FOR, +6 INT, +4 SEN · +15% Boss · +12% Ouro · +8% drop · Banner exclusivo.", ItemRarity.LEGENDARY)
     )
 
     val BOSS_DROPS = listOf(

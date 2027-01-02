@@ -19,6 +19,7 @@ import com.example.data.LootSource
 import com.example.data.PenaltySeverity
 import com.example.data.PlayerGameState
 import com.example.data.PortalTemplate
+import com.example.data.ProfileCustomization
 import com.example.data.RaidContributionDoc
 import com.example.data.RaidDoc
 import com.example.data.ShadowUnit
@@ -1671,6 +1672,37 @@ class ErgaSeViewModel(
     fun selectAvatarPreset(presetId: String) {
         mutateAndSync { it.copy(avatarPreset = presetId) }
         _feedback.tryEmit(SystemFeedbackEvent.Check)
+    }
+
+    fun selectAvatarFrame(frameId: String) {
+        val frame = ProfileCustomization.findFrame(frameId)
+        val cur = _state.value
+        if (!ProfileCustomization.isFrameUnlocked(frame, cur.level)) {
+            showToast("Moldura bloqueada! Alcance o Nível ${frame.requiredLevel} para liberar.")
+            return
+        }
+        mutateAndSync { it.copy(strArm = it.strArm.copy(selectedFrameId = frame.id)) }
+        _feedback.tryEmit(SystemFeedbackEvent.Check)
+        showToast("Moldura \"${frame.name}\" equipada!")
+    }
+
+    fun selectProfileBanner(bannerId: String) {
+        val banner = ProfileCustomization.findBanner(bannerId)
+        val cur = _state.value
+        if (!ProfileCustomization.isBannerUnlocked(banner, cur)) {
+            showToast("Banner bloqueado! Requisito: ${banner.unlockLabel}.")
+            return
+        }
+        mutateAndSync { it.copy(strArm = it.strArm.copy(selectedBannerId = banner.id)) }
+        _feedback.tryEmit(SystemFeedbackEvent.Check)
+        showToast("Banner \"${banner.name}\" equipado!")
+    }
+
+    fun selectBioQuote(bioId: String) {
+        val quote = ProfileCustomization.findBioQuote(bioId)
+        mutateAndSync { it.copy(strArm = it.strArm.copy(bioQuoteId = quote.id)) }
+        _feedback.tryEmit(SystemFeedbackEvent.Check)
+        showToast("Biografia do cartão atualizada!")
     }
 
     fun updateEquipment(

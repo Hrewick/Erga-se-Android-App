@@ -174,6 +174,21 @@ class ErgaSeRepository(private val db: FirebaseFirestore) {
             val rank = WorkoutEngine.getRank(state.level)
             val power = WorkoutEngine.getCombatPower(state)
 
+            val resolvedFrame = ProfileCustomization.findFrame(state.strArm.selectedFrameId)
+            val safeFrameId = if (ProfileCustomization.isFrameUnlocked(resolvedFrame, state.level)) {
+                resolvedFrame.id
+            } else {
+                ProfileCustomization.DEFAULT_FRAME_ID
+            }
+            val resolvedBanner = ProfileCustomization.findBanner(state.strArm.selectedBannerId)
+            val safeBannerId = if (ProfileCustomization.isBannerUnlocked(resolvedBanner, state)) {
+                resolvedBanner.id
+            } else {
+                ProfileCustomization.DEFAULT_BANNER_ID
+            }
+            val equippedTitleName = GameCatalog.findItem(state.equipped.title)?.name ?: "O Mais Fraco"
+            val bioQuoteText = ProfileCustomization.findBioQuote(state.strArm.bioQuoteId).text
+
             val cardMap = mutableMapOf<String, Any>(
                 "uid" to uid,
                 "name" to safeName,
@@ -185,6 +200,10 @@ class ErgaSeRepository(private val db: FirebaseFirestore) {
                 "streak" to state.streak.coerceIn(0, 10_000).toLong(),
                 "shadowsCount" to state.shadows.size.coerceIn(0, 50).toLong(),
                 "friendCode" to friendCode,
+                "frameId" to safeFrameId.take(40),
+                "bannerId" to safeBannerId.take(40),
+                "equippedTitle" to equippedTitleName.take(60),
+                "bioQuote" to bioQuoteText.take(140),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
             val safePhoto = sanitizePhotoUrl(state.photoUrl)

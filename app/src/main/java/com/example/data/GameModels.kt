@@ -15,8 +15,8 @@ enum class MainTab {
 
 enum class StatKey(val label: String, val desc: String) {
     FOR("FOR", "Força · Carga, Empurrão & Dano Boss"),
-    AGI("AGI", "Agilidade · -Descanso, Estabilidade & Carry"),
-    VIT("VIT", "Vitalidade · -Fadiga, +Volume & Lastro"),
+    AGI("AGI", "Agilidade · -Descanso, Estabilidade & Transporte"),
+    VIT("VIT", "Vitalidade · -Fadiga, +Volume & Resistência de Carga"),
     SEN("SEN", "Sentidos · +Isometria, Controle & XP"),
     INT("INT", "Inteligência · +Ouro, +XP & Alerta Deload")
 }
@@ -52,7 +52,7 @@ enum class PenaltySeverity(val key: String, val label: String, val mult: Double)
 }
 
 enum class EndurancePreference(val key: String, val label: String) {
-    CARRY("carry", "Carries / Lastro"),
+    CARRY("carry", "Transporte de Carga"),
     ISOMETRIC("isometric", "Isometrias / Core"),
     RUNNING("running", "Corrida"),
     DUMBBELL_ENDURANCE("dumbbell_endurance", "Resistência c/ Carga"),
@@ -125,7 +125,11 @@ data class StrArmTrainingState(
     // Daily limits for portal cooldown consumables
     val portalAccelUsesDateBr: String = "",
     val portalAccelUsesToday: Int = 0,
-    val riftKeyUsesToday: Int = 0
+    val riftKeyUsesToday: Int = 0,
+    // Public Hunter Card customization
+    val selectedFrameId: String = ProfileCustomization.DEFAULT_FRAME_ID,
+    val selectedBannerId: String = ProfileCustomization.DEFAULT_BANNER_ID,
+    val bioQuoteId: String = ProfileCustomization.DEFAULT_BIO_ID
 ) {
     fun toMap(): Map<String, Any> {
         val base = mutableMapOf<String, Any>(
@@ -167,7 +171,10 @@ data class StrArmTrainingState(
             "shadowUsesToday" to shadowUsesToday.coerceIn(0, 50).toLong(),
             "portalAccelUsesDateBr" to portalAccelUsesDateBr.take(16),
             "portalAccelUsesToday" to portalAccelUsesToday.coerceIn(0, 20).toLong(),
-            "riftKeyUsesToday" to riftKeyUsesToday.coerceIn(0, 20).toLong()
+            "riftKeyUsesToday" to riftKeyUsesToday.coerceIn(0, 20).toLong(),
+            "selectedFrameId" to selectedFrameId.take(40),
+            "selectedBannerId" to selectedBannerId.take(40),
+            "bioQuoteId" to bioQuoteId.take(40)
         )
         if (activeClassTrial != null) {
             base["activeClassTrial"] = activeClassTrial.toMap()
@@ -229,7 +236,10 @@ data class StrArmTrainingState(
                 shadowUsesToday = ((map["shadowUsesToday"] as? Number)?.toInt() ?: 0).coerceIn(0, 50),
                 portalAccelUsesDateBr = (map["portalAccelUsesDateBr"] as? String ?: "").take(16),
                 portalAccelUsesToday = ((map["portalAccelUsesToday"] as? Number)?.toInt() ?: 0).coerceIn(0, 20),
-                riftKeyUsesToday = ((map["riftKeyUsesToday"] as? Number)?.toInt() ?: 0).coerceIn(0, 20)
+                riftKeyUsesToday = ((map["riftKeyUsesToday"] as? Number)?.toInt() ?: 0).coerceIn(0, 20),
+                selectedFrameId = (map["selectedFrameId"] as? String)?.takeIf { it.isNotBlank() } ?: ProfileCustomization.DEFAULT_FRAME_ID,
+                selectedBannerId = (map["selectedBannerId"] as? String)?.takeIf { it.isNotBlank() } ?: ProfileCustomization.DEFAULT_BANNER_ID,
+                bioQuoteId = (map["bioQuoteId"] as? String)?.takeIf { it.isNotBlank() } ?: ProfileCustomization.DEFAULT_BIO_ID
             )
         }
     }
@@ -540,7 +550,7 @@ data class PlayerGameState(
     val avatarPreset: String = "hunter",
     val level: Int = 1,
     val xp: Int = 0,
-    val gold: Int = 100,
+    val gold: Int = 0,
     val guildHonor: Int = 0,
     val points: Int = 3,
     val stats: HunterStats = HunterStats(),
@@ -606,6 +616,10 @@ data class HunterCard(
     val streak: Long = 0L,
     val shadowsCount: Long = 0L,
     val friendCode: String = "",
+    val frameId: String = ProfileCustomization.DEFAULT_FRAME_ID,
+    val bannerId: String = ProfileCustomization.DEFAULT_BANNER_ID,
+    val equippedTitle: String = "",
+    val bioQuote: String = "",
     val updatedAt: Timestamp? = null
 )
 

@@ -41,16 +41,22 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
 import com.example.data.HunterCard
 import com.example.data.NpcHunters
+import com.example.data.ProfileCustomization
 import com.example.data.StatKey
 import com.example.ui.components.GlowProgressBar
 import com.example.ui.components.HunterAvatar
@@ -86,6 +92,15 @@ fun HunterProfileDialog(
     }
     val powerDiff = hunter.power - myPower
 
+    val bannerDef = ProfileCustomization.findBanner(hunter.bannerId)
+    val equippedTitleDisplay = npc?.title ?: hunter.equippedTitle.ifBlank { "O Mais Fraco" }
+    val bioQuoteDisplay = npc?.quote?.trim()?.removePrefix("“")?.removeSuffix("”")
+        ?: hunter.bioQuote.ifBlank { ProfileCustomization.findBioQuote(null).text }
+    val bannerAccent = Color(bannerDef.accentHex)
+    val previewBannerPainter = if (LocalInspectionMode.current) {
+        painterResource(bannerDef.drawableRes)
+    } else null
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -104,90 +119,139 @@ fun HunterProfileDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(
-                            Brush.verticalGradient(
-                                listOf(accentColor.copy(alpha = 0.24f), Color.Transparent)
+                            Brush.linearGradient(
+                                listOf(
+                                    Color(bannerDef.fallbackStartHex),
+                                    Color(bannerDef.fallbackEndHex)
+                                )
                             )
                         )
-                        .padding(start = 18.dp, end = 6.dp, top = 14.dp, bottom = 10.dp)
                 ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    HunterAvatar(
-                        photoUrl = hunter.photoUrl,
-                        avatarPresetId = hunter.avatarPreset,
-                        name = hunter.name,
-                        size = 62.dp
+                    AsyncImage(
+                        model = bannerDef.drawableRes,
+                        contentDescription = null,
+                        placeholder = previewBannerPainter,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .matchParentSize()
+                            .alpha(0.45f)
                     )
-                    Column(modifier = Modifier.weight(1f)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = rankBadgeColor.copy(alpha = 0.18f),
-                                border = BorderStroke(1.dp, rankBadgeColor.copy(alpha = 0.7f))
-                            ) {
-                                Text(
-                                    text = "#$rankPosition",
-                                    fontFamily = JetBrainsMonoFontFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 11.sp,
-                                    color = rankBadgeColor,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(
+                                        accentColor.copy(alpha = 0.14f),
+                                        sys.panelElevated.copy(alpha = 0.72f),
+                                        sys.panelElevated
+                                    )
                                 )
-                            }
-                            Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = accentColor.copy(alpha = 0.16f),
-                                border = BorderStroke(1.dp, accentColor.copy(alpha = 0.6f))
-                            ) {
+                            )
+                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 18.dp, end = 6.dp, top = 14.dp, bottom = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            HunterAvatar(
+                                photoUrl = hunter.photoUrl,
+                                avatarPresetId = hunter.avatarPreset,
+                                name = hunter.name,
+                                size = 60.dp,
+                                frameId = hunter.frameId
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = rankBadgeColor.copy(alpha = 0.18f),
+                                        border = BorderStroke(1.dp, rankBadgeColor.copy(alpha = 0.7f))
+                                    ) {
+                                        Text(
+                                            text = "#$rankPosition",
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 11.sp,
+                                            color = rankBadgeColor,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = accentColor.copy(alpha = 0.16f),
+                                        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.6f))
+                                    ) {
+                                        Text(
+                                            text = when {
+                                                npc != null -> "NPC OFICIAL"
+                                                isMe -> "VOCÊ"
+                                                isFriend -> "AMIGO"
+                                                else -> "CAÇADOR"
+                                            },
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 9.sp,
+                                            color = accentColor,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.height(4.dp))
                                 Text(
-                                    text = when {
-                                        npc != null -> "NPC OFICIAL"
-                                        isMe -> "VOCÊ"
-                                        isFriend -> "AMIGO"
-                                        else -> "CAÇADOR"
-                                    },
-                                    fontFamily = JetBrainsMonoFontFamily,
+                                    text = hunter.name,
+                                    style = MaterialTheme.typography.titleLarge,
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 9.sp,
-                                    color = accentColor,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = if (npc != null) npc.guildRole else "${hunter.rank} · Nv. ${hunter.level}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color(0xFFE2E8F0),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(Modifier.height(2.dp))
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = bannerAccent.copy(alpha = 0.16f),
+                                    border = BorderStroke(0.5.dp, bannerAccent.copy(alpha = 0.55f))
+                                ) {
+                                    Text(
+                                        text = "«$equippedTitleDisplay»",
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 10.sp,
+                                        color = bannerAccent,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                            IconButton(
+                                onClick = onDismiss,
+                                modifier = Modifier.testTag("close_profile_dialog_icon")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Close,
+                                    contentDescription = "Fechar perfil",
+                                    tint = Color.White
                                 )
                             }
                         }
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = hunter.name,
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = if (npc != null) npc.guildRole else "${hunter.rank} · Nv. ${hunter.level}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = accentColor,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
                     }
-                    IconButton(
-                        onClick = onDismiss,
-                        modifier = Modifier.testTag("close_profile_dialog_icon")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Close,
-                            contentDescription = "Fechar perfil",
-                            tint = sys.textMuted
-                        )
-                    }
-                }
                 }
             Column(
                 modifier = Modifier
@@ -404,6 +468,37 @@ fun HunterProfileDialog(
                     }
                 } else {
                     HorizontalDivider(color = sys.border.copy(alpha = 0.6f))
+                    // Real player Title & Bio Quote Box (mirrors Cha / Yoo style)
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = "BIOGRAFIA & TÍTULO",
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontSize = 10.sp,
+                            color = sys.textMuted
+                        )
+                        Text(
+                            text = equippedTitleDisplay,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = bannerAccent
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = sys.backgroundBottom.copy(alpha = 0.7f),
+                            border = BorderStroke(1.dp, sys.border.copy(alpha = 0.6f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 2.dp)
+                        ) {
+                            Text(
+                                text = "“$bioQuoteDisplay”",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontStyle = FontStyle.Italic,
+                                color = Color(0xFFE2E8F0),
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
+                    }
                     // Real synced friend code & quick actions
                     Surface(
                         shape = RoundedCornerShape(10.dp),

@@ -48,11 +48,14 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.audio.ErgaSeAudioEngine
 import com.example.auth.signOutGoogle
+import com.example.data.AppUpdateChecker
+import com.example.data.AppVersionInfo
 import com.example.data.BrasiliaTime
 import com.example.data.ErgaSeRepository
 import com.example.data.MainTab
 import com.example.data.UiSyncState
 import com.example.notifications.WorkoutReminderManager
+import com.example.ui.components.AppUpdateDialog
 import com.example.ui.components.ErgaSeBottomBar
 import com.example.ui.components.SystemBackground
 import com.example.ui.components.SystemToastOverlay
@@ -75,6 +78,7 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -112,6 +116,37 @@ private fun AppNavigation() {
     var currentUser by remember { mutableStateOf(auth.currentUser) }
     var introDone by rememberSaveable { mutableStateOf(false) }
     var shellDataReady by remember { mutableStateOf(false) }
+    var availableUpdate by remember { mutableStateOf<AppVersionInfo?>(null) }
+    var dismissedUpdateCode by rememberSaveable { mutableStateOf(0L) }
+    var lastUpdateCheckMs by rememberSaveable { mutableStateOf(0L) }
+    val appScope = rememberCoroutineScope()
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    fun triggerVersionCheck(force: Boolean = false) {
+        val now = System.currentTimeMillis()
+        if (!force && now - lastUpdateCheckMs < 60_000L) return
+        lastUpdateCheckMs = now
+        appScope.launch {
+            val found = AppUpdateChecker.checkForUpdate(context)
+            if (found != null) {
+                availableUpdate = found
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        triggerVersionCheck(force = true)
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                triggerVersionCheck(force = false)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     DisposableEffect(Unit) {
         val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
@@ -151,6 +186,15 @@ private fun AppNavigation() {
             LaunchIntroScreen(
                 isDataReady = isDataReady,
                 onFinished = { introDone = true }
+            )
+        }
+
+        val updateInfo = availableUpdate
+        val hasValidDownload = updateInfo != null && com.example.data.AppUpdateChecker.isValidHttpsUrl(updateInfo.downloadUrl)
+        if (introDone && updateInfo != null && ((updateInfo.forceUpdate && hasValidDownload) || dismissedUpdateCode != updateInfo.latestVersionCode)) {
+            AppUpdateDialog(
+                info = updateInfo,
+                onDismiss = { dismissedUpdateCode = updateInfo.latestVersionCode }
             )
         }
     }
@@ -326,6 +370,9 @@ private fun ErgaSeAuthenticatedShell(
                     onUpdatePhoto = viewModel::updateProfilePhoto,
                     onResetPhoto = viewModel::resetProfilePhotoToGoogle,
                     onSelectAvatarPreset = viewModel::selectAvatarPreset,
+                    onSelectFrame = viewModel::selectAvatarFrame,
+                    onSelectBanner = viewModel::selectProfileBanner,
+                    onSelectBioQuote = viewModel::selectBioQuote,
                     onUpdateEquipment = viewModel::updateEquipment,
                     onSetMusicEnabled = viewModel::setMusicEnabled,
                     onSetMusicVolume = viewModel::setMusicVolume,

@@ -79,12 +79,17 @@ service cloud.firestore {
       return data.keys().hasAll(['uid', 'name', 'rank', 'level', 'hunterClass', 'power', 'streak', 'shadowsCount', 'friendCode', 'updatedAt']) &&
         data.keys().hasOnly([
           'uid', 'name', 'photoUrl', 'avatarPreset', 'rank', 'level',
-          'hunterClass', 'power', 'streak', 'shadowsCount', 'friendCode', 'updatedAt'
+          'hunterClass', 'power', 'streak', 'shadowsCount', 'friendCode',
+          'frameId', 'bannerId', 'equippedTitle', 'bioQuote', 'updatedAt'
         ]) &&
         data.uid is string && data.uid == userId &&
         data.name is string && data.name.size() >= 1 && data.name.size() <= 40 &&
         (!('photoUrl' in data) || isValidPhotoUrl(data.photoUrl)) &&
         (!('avatarPreset' in data) || (data.avatarPreset is string && data.avatarPreset.size() <= 24)) &&
+        (!('frameId' in data) || (data.frameId is string && data.frameId.size() <= 40)) &&
+        (!('bannerId' in data) || (data.bannerId is string && data.bannerId.size() <= 40)) &&
+        (!('equippedTitle' in data) || (data.equippedTitle is string && data.equippedTitle.size() <= 60)) &&
+        (!('bioQuote' in data) || (data.bioQuote is string && data.bioQuote.size() <= 140)) &&
         data.rank is string && data.rank.size() >= 1 && data.rank.size() <= 20 &&
         data.level is number && data.level >= 1 && data.level <= 200 &&
         data.hunterClass is string && data.hunterClass.size() >= 1 && data.hunterClass.size() <= 40 &&
@@ -274,6 +279,13 @@ service cloud.firestore {
       allow delete: if isSignedIn() && isValidId(challengeId) &&
         existing().fromUid == request.auth.uid &&
         existing().status == 'active';
+    }
+
+    // 6. Public read-only app version config (managed via Firebase Console / Admin SDK only)
+    match /app_config/version {
+      allow get: if true;
+      allow list: if false;
+      allow create, update, delete: if false;
     }
   }
 }

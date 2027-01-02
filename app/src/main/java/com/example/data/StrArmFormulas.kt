@@ -164,8 +164,8 @@ object StrArmFormulas {
             label = when (safe) {
                 0 -> "Séries retas 3–5×5–8 (básico limpo)"
                 1 -> "Séries retas + Top Set simples (RPE 7–8)"
-                2 -> "Rest-Pause (1×) acessórios + Carries curtos"
-                3 -> "Cluster Sets curtos + Suitcase Carry"
+                2 -> "Rest-Pause (1×) acessórios + Transporte de Carga curto"
+                3 -> "Cluster Sets curtos + Transporte Unilateral"
                 4 -> "Clusters 4–5×[5×1] + Top Set/Back-off"
                 else -> "Clusters pesados, Wave Loading & One-Arm estável"
             },
@@ -180,8 +180,8 @@ object StrArmFormulas {
             allowsUnilateralStable = safe >= 5,
             lockedSummary = when (safe) {
                 0 -> "Bloqueado: Top Set (Req. Rank D) · Rest-Pause (Req. Rank C) · Clusters (Req. Rank B)"
-                1 -> "Bloqueado: Rest-Pause/Carries (Req. Rank C) · Clusters (Req. Rank B)"
-                2 -> "Bloqueado: Clusters/Suitcase Carry (Req. Rank B)"
+                1 -> "Bloqueado: Rest-Pause/Transporte de Carga (Req. Rank C) · Clusters (Req. Rank B)"
+                2 -> "Bloqueado: Clusters/Transporte Unilateral (Req. Rank B)"
                 3 -> "Bloqueado: Back-off/Clusters 4–5×[5×1] (Req. Rank A)"
                 4 -> "Bloqueado: Wave Loading/Unilateral One-Arm (Req. Rank S)"
                 else -> null
@@ -419,7 +419,7 @@ object StrArmFormulas {
             else -> state.strArm.endurancePref
         }
         val (trunkTitle, trunkBlock) = when (effectiveEndPref) {
-            EndurancePreference.CARRY -> "3. Carry de tronco travado" to "Farmer / Suitcase Carry$loadTag · 3×${carryDist}m (RIR ≥ 2)"
+            EndurancePreference.CARRY -> "3. Transporte de Carga (tronco travado)" to "Caminhada com Carga / Transporte Unilateral$loadTag · 3×${carryDist}m (RIR ≥ 2)"
             EndurancePreference.ISOMETRIC -> "3. Isometria de tronco" to "Prancha RKC ou Dead Bug isométrico · 3×${trunkSec}s"
             EndurancePreference.RUNNING -> "3. Deslocamento firme de fechamento" to "Corrida leve / Shuttle controlado · 3×${carryDist * 2}m (sem falha)"
             EndurancePreference.DUMBBELL_ENDURANCE -> "3. Resistência metabólica com carga" to "Agachamento Goblet / Remada cadenciada$loadTag · 3×${trunkSec}s (RIR ≥ 2)"

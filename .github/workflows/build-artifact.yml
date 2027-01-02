@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - master
 
 permissions:
   contents: read
@@ -128,18 +129,24 @@ jobs:
             echo "::warning::app/google-services.json is missing from the repository and GOOGLE_SERVICES_JSON secret is not set; the APK will build without Firebase (Google Sign-In and Firestore disabled until configured)."
           fi
 
-      - name: Build debug APK
+      - name: Build Android APK
         shell: bash
+        env:
+          RUN_NUMBER: ${{ github.run_number }}
         run: |
           set -euo pipefail
           chmod +x ./gradlew
           set +e
-          ./gradlew --no-daemon --no-configuration-cache --stacktrace -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8" assembleDebug 2>&1 | tee build.log
+          ./gradlew --no-daemon --no-configuration-cache --stacktrace \
+            -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8" \
+            -PversionCode="$RUN_NUMBER" \
+            -PversionName="1.0.$RUN_NUMBER" \
+            assembleDebug 2>&1 | tee build.log
           EXIT_CODE=${PIPESTATUS[0]}
           set -e
           if [ "$EXIT_CODE" -ne 0 ]; then
             {
-              echo "### Build debug APK failed (exit $EXIT_CODE)"
+              echo "### Build Android APK failed (exit $EXIT_CODE)"
               echo '```text'
               grep -nE '^(FAILURE:|e: |\* What went wrong:|> Task .* FAILED|Caused by:|Execution failed)' build.log | tail -n 40 || true
               echo "--- Last 80 lines ---"
@@ -148,6 +155,66 @@ jobs:
             } >> "$GITHUB_STEP_SUMMARY"
             exit "$EXIT_CODE"
           fi
+
+      - name: Sign APK with fixed keystore (if secrets configured)
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+
+          MISSING=()
+          [ -n "${ANDROID_KEYSTORE_BASE64:-}" ] || MISSING+=("ANDROID_KEYSTORE_BASE64")
+          [ -n "${KEYSTORE_PASSWORD:-}" ] || MISSING+=("KEYSTORE_PASSWORD")
+          [ -n "${KEY_ALIAS:-}" ] || MISSING+=("KEY_ALIAS")
+          [ -n "${KEY_PASSWORD:-}" ] || MISSING+=("KEY_PASSWORD")
+
+          if [ ${#MISSING[@]} -ne 0 ]; then
+            echo "::warning::Fixed APK signing secrets not fully configured (missing: ${MISSING[*]}). Keeping debug keystore signature for this artifact."
+            echo "### Signing notice" >> "$GITHUB_STEP_SUMMARY"
+            echo "APK built with debug keystore (missing secrets: \`${MISSING[*]}\`). Configure all 4 secrets to update installed APKs without uninstalling." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          APKSIGNER=""
+          if [ -x "$SDK_ROOT/build-tools/37.0.0/apksigner" ]; then
+            APKSIGNER="$SDK_ROOT/build-tools/37.0.0/apksigner"
+          else
+            APKSIGNER="$(find "$SDK_ROOT/build-tools" -maxdepth 2 -type f -name apksigner 2>/dev/null | sort -V | tail -n 1 || true)"
+          fi
+          if [ -z "$APKSIGNER" ] || [ ! -x "$APKSIGNER" ]; then
+            echo "::error::apksigner not found under $SDK_ROOT/build-tools"
+            exit 1
+          fi
+
+          RELEASE_KS="$(mktemp "${RUNNER_TEMP:-/tmp}/release-keystore-XXXXXX.jks")"
+          trap 'rm -f "$RELEASE_KS"' EXIT
+
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > "$RELEASE_KS"
+          keytool -list -keystore "$RELEASE_KS" -storepass:env KEYSTORE_PASSWORD -alias "$KEY_ALIAS" >/dev/null
+
+          APK_FILE="$(find app/build/outputs/apk/debug -maxdepth 1 -type f -name '*.apk' | head -n 1 || true)"
+          if [ -z "$APK_FILE" ] || [ ! -f "$APK_FILE" ]; then
+            echo "::error::Built APK not found in app/build/outputs/apk/debug"
+            exit 1
+          fi
+
+          SIGNED_APK="app/build/outputs/apk/debug/erga-se-v${GITHUB_RUN_NUMBER}-signed.apk"
+          "$APKSIGNER" sign \
+            --ks "$RELEASE_KS" \
+            --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass "env:KEYSTORE_PASSWORD" \
+            --key-pass "env:KEY_PASSWORD" \
+            --out "$SIGNED_APK" \
+            "$APK_FILE"
+
+          rm -f "$APK_FILE"
+          "$APKSIGNER" verify --verbose --print-certs "$SIGNED_APK" | tee sign-verify.log
+          echo "Signed APK successfully: $SIGNED_APK"
 
       - name: Upload build log on failure
         if: failure()

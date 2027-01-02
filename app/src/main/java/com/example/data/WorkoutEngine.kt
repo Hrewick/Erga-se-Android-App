@@ -151,7 +151,7 @@ object WorkoutEngine {
                 0.42 + (safeLvl - 11) * 0.015
             )
             safeLvl <= 30 -> TierProfile(
-                2, "Rank C · Rest-Pause & Carries", min(4, 3 + if (vitBonus >= 2) 1 else 0), 3,
+                2, "Rank C · Rest-Pause & Transporte", min(4, 3 + if (vitBonus >= 2) 1 else 0), 3,
                 1.08 + (safeLvl - 21) * 0.018,
                 min(60, 42 + (safeLvl - 21) + (senBonus * 0.5).toInt()),
                 ((3.0 + (safeLvl - 21) * 0.08 + agiBonus * 0.03) * 10).roundToInt() / 10.0,
@@ -245,14 +245,14 @@ object WorkoutEngine {
         }
         val carryProtocolNote = when {
             recoveryActive -> "Prancha leve RIR ≥ 3"
-            proto.allowsSuitcaseCarry -> "Suitcase Carry / Tronco travado"
-            proto.allowsShortCarries -> "Farmer Carry curto / Isometria"
-            else -> "Isometria limpa (sem lastro pesado)"
+            proto.allowsSuitcaseCarry -> "Transporte Unilateral / Tronco travado"
+            proto.allowsShortCarries -> "Transporte de Carga curto / Isometria"
+            else -> "Isometria limpa (sem carga extra)"
         }
 
         val cycleLabel = when (cycleIdx) {
             0 -> "Ciclo A · Empurrar & Core (STR–ARM)"
-            1 -> "Ciclo B · Puxar, Pernas & Lastro"
+            1 -> "Ciclo B · Puxar, Pernas & Transporte"
             else -> "Ciclo C · Compostos & Estabilidade"
         }
         val canUseUnilateralS = proto.allowsUnilateralStable && mods.agiStabilityScore >= 60
@@ -419,10 +419,10 @@ object WorkoutEngine {
         return when (effectivePref) {
             EndurancePreference.CARRY -> {
                 val title = when {
-                    cycleVariant == 2 && allowsSuitcaseCarry && hasDumbbells -> "Suitcase Carry (tronco travado)"
-                    allowsShortCarries && hasDumbbells -> "Farmer Carry / Transporte Strongman"
-                    hasDumbbells -> "Farmer Walk Controlado (Halteres)"
-                    else -> "Carry c/ Mochila / Carga Adaptada"
+                    cycleVariant == 2 && allowsSuitcaseCarry && hasDumbbells -> "Transporte Unilateral (tronco travado)"
+                    allowsShortCarries && hasDumbbells -> "Caminhada com Carga (Strongman)"
+                    hasDumbbells -> "Caminhada Controlada com Halteres"
+                    else -> "Transporte com Mochila / Carga Adaptada"
                 }
                 WorkoutExercise(
                     id = id,
@@ -561,7 +561,7 @@ object WorkoutEngine {
         }
         val condTitle = when (state.strArm.endurancePref) {
             EndurancePreference.RUNNING -> if (seed % 2 == 0) "Tiros HIIT: 30s Forte / 25s Recuperação" else "Corrida Firme em Blocos"
-            EndurancePreference.CARRY -> if (tier.index >= 3) "Suitcase Carry (tronco travado) + Pegada" else "Farmer Carry Contínuo"
+            EndurancePreference.CARRY -> if (tier.index >= 3) "Transporte Unilateral (tronco travado) + Pegada" else "Caminhada Contínua com Carga"
             EndurancePreference.ISOMETRIC -> "Prancha RKC / Wall Sit Isométrico"
             EndurancePreference.DUMBBELL_ENDURANCE -> if (useDb) "Goblet / Remada de Resistência (${dbKg}kg)" else "Circuito Cadenciado com Mochila"
             EndurancePreference.CALISTHENICS -> "Circuito Limpo: Agachamento + Escalador"
@@ -596,7 +596,7 @@ object WorkoutEngine {
                 title = condTitle,
                 prescription = when {
                     condTitle.contains("HIIT") -> "${4 + tier.index * 2} tiros de 30s"
-                    condTitle.contains("Carry") -> "$sets rounds × ${30 + tier.index * 10}m"
+                    condTitle.contains("Transporte") || condTitle.contains("Caminhada") -> "$sets rounds × ${30 + tier.index * 10}m"
                     else -> "$sets rounds × ${holdSec}s contínuos"
                 },
                 rigorRule = "Core contraído do início ao fim; só confirme se completar sem quebrar a postura.",
@@ -639,7 +639,7 @@ object WorkoutEngine {
             avatarPreset = "hunter",
             level = 1,
             xp = 0,
-            gold = 100,
+            gold = 0,
             guildHonor = 0,
             points = 3,
             stats = HunterStats(),

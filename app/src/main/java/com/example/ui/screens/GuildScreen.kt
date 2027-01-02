@@ -131,10 +131,6 @@ fun GuildScreen(
     val rankByUid = remember(rankedHunters) {
         rankedHunters.mapIndexed { idx, card -> card.uid.ifBlank { card.id } to (idx + 1) }.toMap()
     }
-    val myRankIndex = remember(rankedHunters, currentUserId) {
-        rankedHunters.indexOfFirst { it.uid == currentUserId }
-    }
-    val aboveHunter = if (myRankIndex > 0) rankedHunters.getOrNull(myRankIndex - 1) else null
 
     val displayedHunters = remember(rankedHunters, state.friendUids, showOnlyFriends, currentUserId) {
         if (showOnlyFriends) {
@@ -589,82 +585,6 @@ fun GuildScreen(
             }
         }
 
-        // Motivational Ranking Position Card
-        if (myRankIndex >= 0) {
-            item {
-                val myPos = myRankIndex + 1
-                val isTop = aboveHunter == null
-                val targetPower = aboveHunter?.power ?: myPower
-                val powerGap = (targetPower - myPower).coerceAtLeast(1L)
-                val progressToNext = if (isTop || targetPower <= 0L) 1f else {
-                    (myPower.toFloat() / targetPower.toFloat()).coerceIn(0.05f, 1f)
-                }
-                val accent = if (isTop) sys.gold else sys.accent
-                SystemWindowCard(borderColor = accent.copy(alpha = 0.6f)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = accent.copy(alpha = 0.16f),
-                            border = BorderStroke(1.dp, accent.copy(alpha = 0.7f)),
-                            modifier = Modifier.size(44.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = "#$myPos",
-                                    fontFamily = JetBrainsMonoFontFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 15.sp,
-                                    color = accent
-                                )
-                            }
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.EmojiEvents,
-                                    contentDescription = null,
-                                    tint = accent,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Text(
-                                    text = if (isTop) {
-                                        "Você lidera o Ranking da Guilda!"
-                                    } else {
-                                        "Sua posição: #$myPos de ${rankedHunters.size}"
-                                    },
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            Text(
-                                text = if (isTop) {
-                                    "Mantenha a sequência para defender o topo (#1)!"
-                                } else {
-                                    "Faltam $powerGap de Poder para superar ${aboveHunter!!.name} (#$myRankIndex)."
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = sys.textMuted,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    GlowProgressBar(progress = progressToNext, color = accent)
-                }
-            }
-        }
-
         if (displayedHunters.isEmpty()) {
             item {
                 SystemWindowCard {
@@ -731,7 +651,8 @@ fun GuildScreen(
                             photoUrl = hunter.photoUrl,
                             avatarPresetId = hunter.avatarPreset,
                             name = hunter.name,
-                            size = 44.dp
+                            size = 44.dp,
+                            frameId = hunter.frameId
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Row(

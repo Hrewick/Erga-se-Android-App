@@ -305,3 +305,29 @@ test("Guild challenges are strictly scoped to the two participants", async () =>
     })
   );
 });
+
+test("app_config/version allows public get and denies list or writes", async () => {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().collection("app_config").doc("version").set({
+      latestVersionCode: 5,
+      latestVersionName: "1.0.5",
+      notes: "Melhorias de desempenho",
+      downloadUrl: "https://example.com/releases",
+      forceUpdate: false,
+    });
+  });
+
+  const anonDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+
+  await assertSucceeds(anonDb.collection("app_config").doc("version").get());
+  await assertSucceeds(aliceDb.collection("app_config").doc("version").get());
+  await assertFails(anonDb.collection("app_config").get());
+  await assertFails(aliceDb.collection("app_config").get());
+  await assertFails(
+    aliceDb.collection("app_config").doc("version").set({
+      latestVersionCode: 99,
+    })
+  );
+  await assertFails(aliceDb.collection("app_config").doc("version").delete());
+});

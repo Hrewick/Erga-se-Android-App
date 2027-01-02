@@ -76,6 +76,7 @@ import com.example.R
 import com.example.data.GameCatalog
 import com.example.data.MainTab
 import com.example.data.PlayerGameState
+import com.example.data.ProfileCustomization
 import com.example.data.WorkoutEngine
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalSystemColors
@@ -217,54 +218,95 @@ fun HunterAvatar(
     avatarPresetId: String,
     name: String,
     size: Dp = 40.dp,
-    borderColor: Color? = null
+    borderColor: Color? = null,
+    frameId: String? = null
 ) {
     val sys = LocalSystemColors.current
     val preset = GameCatalog.AVATAR_PRESETS.firstOrNull { it.id == avatarPresetId }
         ?: GameCatalog.AVATAR_PRESETS.first()
     val stroke = borderColor ?: Color(preset.accentHex)
     val initial = name.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "C"
+    val frame = if (!frameId.isNullOrBlank()) ProfileCustomization.findFrame(frameId) else null
+    val outerPad = when {
+        frame == null -> 0.dp
+        frame.isDualRing -> 3.dp
+        else -> 1.5.dp
+    }
+    val innerCorner = 10.dp
+    val innerBorderBrush = if (frame != null) {
+        Brush.linearGradient(listOf(Color(frame.primaryHex), Color(frame.secondaryHex), Color(frame.primaryHex)))
+    } else {
+        Brush.linearGradient(listOf(stroke.copy(alpha = 0.85f), stroke.copy(alpha = 0.85f)))
+    }
 
     Box(
         modifier = Modifier
-            .size(size)
-            .clip(RoundedCornerShape(10.dp))
-            .background(
-                Brush.linearGradient(
-                    colors = listOf(Color(preset.bgHex), sys.backgroundBottom)
-                )
+            .size(size + outerPad * 2)
+            .then(
+                if (frame != null && frame.isDualRing) {
+                    Modifier.border(
+                        width = 1.dp,
+                        brush = Brush.linearGradient(
+                            listOf(
+                                Color(frame.primaryHex).copy(alpha = 0.85f),
+                                Color(frame.secondaryHex).copy(alpha = 0.45f),
+                                Color(frame.primaryHex).copy(alpha = 0.85f)
+                            )
+                        ),
+                        shape = RoundedCornerShape(innerCorner + outerPad)
+                    )
+                } else {
+                    Modifier
+                }
             )
-            .border(1.5.dp, stroke.copy(alpha = 0.85f), RoundedCornerShape(10.dp)),
+            .padding(outerPad),
         contentAlignment = Alignment.Center
     ) {
-        val localBitmap = remember(photoUrl) {
-            if (photoUrl.startsWith("data:image/")) {
-                AvatarImageUtils.decodeDataUriToBitmap(photoUrl)?.asImageBitmap()
-            } else {
-                null
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(RoundedCornerShape(innerCorner))
+                .background(
+                    Brush.linearGradient(
+                        colors = listOf(Color(preset.bgHex), sys.backgroundBottom)
+                    )
+                )
+                .border(
+                    width = if (frame != null) 1.75.dp else 1.5.dp,
+                    brush = innerBorderBrush,
+                    shape = RoundedCornerShape(innerCorner)
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            val localBitmap = remember(photoUrl) {
+                if (photoUrl.startsWith("data:image/")) {
+                    AvatarImageUtils.decodeDataUriToBitmap(photoUrl)?.asImageBitmap()
+                } else {
+                    null
+                }
             }
-        }
-        if (localBitmap != null) {
-            Image(
-                bitmap = localBitmap,
-                contentDescription = name,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop
-            )
-        } else if (photoUrl.isNotBlank() && photoUrl.startsWith("http")) {
-            AsyncImage(
-                model = photoUrl,
-                contentDescription = name,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop
-            )
-        } else {
-            Text(
-                text = initial,
-                style = MaterialTheme.typography.titleMedium,
-                color = stroke,
-                fontWeight = FontWeight.Bold
-            )
+            if (localBitmap != null) {
+                Image(
+                    bitmap = localBitmap,
+                    contentDescription = name,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop
+                )
+            } else if (photoUrl.isNotBlank() && photoUrl.startsWith("http")) {
+                AsyncImage(
+                    model = photoUrl,
+                    contentDescription = name,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop
+                )
+            } else {
+                Text(
+                    text = initial,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = stroke,
+                    fontWeight = FontWeight.Bold
+                )
+            }
         }
     }
 }
@@ -307,7 +349,8 @@ fun TopSystemBar(
                         avatarPresetId = state.avatarPreset,
                         name = state.name,
                         size = 40.dp,
-                        borderColor = sys.accent
+                        borderColor = sys.accent,
+                        frameId = state.strArm.selectedFrameId
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
